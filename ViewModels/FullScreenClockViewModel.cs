@@ -246,7 +246,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         else if (args.PropertyName is nameof(PluginSettings.ShowAlertsReminder)
             or nameof(PluginSettings.ShowCameraReminder)
             or nameof(PluginSettings.CameraAlertFontSize)
-            or nameof(PluginSettings.MonitoredCameras))
+            or nameof(PluginSettings.MonitoredCameras)
+            or nameof(PluginSettings.CameraListFilled))
         {
             // 预警/摄像头开关或勾选的设备变了 → 立刻重算条目（集合内容变化不会走上面那支）
             if (args.PropertyName is nameof(PluginSettings.ShowCameraReminder))
@@ -528,10 +529,17 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         set { _currentCourseName = value; OnPropertyChanged(); }
     }
 
+    private bool _openedForTargetCourse;
+
     public bool IsWindowVisible
     {
         get => _isWindowVisible;
-        private set { _isWindowVisible = value; OnPropertyChanged(); }
+        private set
+        {
+            _isWindowVisible = value;
+            if (!value) _openedForTargetCourse = false;
+            OnPropertyChanged();
+        }
     }
 
     // 这 6 个颜色就是设置里那套值：主题档只决定「切主题时把哪一套默认色写进来」，不在这里改算。
@@ -1741,6 +1749,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             _countdownEnabled, _countdownSeconds, _extraInfo4ShowSeconds, _nonExactCountdown);
     }
 
+    private (bool Camera, bool Panel, bool Configured, int Selected, int Occupied, int Matched)? _lastCameraAlertState;
+
     /// <summary>
     /// 合成预警列表并显示：天气预警（按「预警」开关过滤）+ 摄像头占用提醒（按「摄像头占用」开关过滤）。
     /// 内容与上次一致就不重建——重建会把正在悬停的条目整链移除、触发 PointerExited/Entered，
@@ -1748,11 +1758,22 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     /// </summary>
     private void UpdateAlertItems()
     {
-        // 摄像头占用快照由 CameraActivityService 在后台更新，这里取当前快照重算条目
+        // 一次读取同一个占用快照，使筛选结果和诊断记录一致。
+        var occupancy = _cameraService.Occupancy;
         var cameraAlerts = _settings.ShowCameraReminder
-            ? CameraAlertBuilder.Build(_settings.MonitoredCameras, _cameraService.Occupancy,
-                                       _settings.CameraAlertFontSize)
+            ? CameraAlertBuilder.Build(_settings.MonitoredCameras, occupancy,
+                                       _settings.CameraAlertFontSize, _settings.CameraListFilled)
             : new List<AlertInfo>();
+
+        var state = (Camera: _settings.ShowCameraReminder, Panel: _settings.ShowReminderPanel,
+            Configured: _settings.CameraListFilled, Selected: _settings.MonitoredCameras.Count,
+            Occupied: occupancy.Count, Matched: cameraAlerts.Count);
+        if (_lastCameraAlertState != state)
+        {
+            _lastCameraAlertState = state;
+            BackgroundDiagnostics.Write("camera-alert-filter",
+                $"cameraEnabled={state.Camera} panelEnabled={state.Panel} selectionInitialized={state.Configured} selected={state.Selected} occupied={state.Occupied} matched={state.Matched}");
+        }
 
         var merged = new List<AlertInfo>();
         if (_settings.ShowAlertsReminder) merged.AddRange(_weatherAlerts);
@@ -1865,13 +1886,20 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         RefreshRemindersNow();
     }
 
-    public void Show()
+    public void Show() => ShowCore(forTargetCourse: false);
+
+    internal void ShowForTargetCourse() => ShowCore(forTargetCourse: true);
+
+    private void ShowCore(bool forTargetCourse)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(Show);
+            Dispatcher.UIThread.Post(() => ShowCore(forTargetCourse));
             return;
         }
+        // 用户主动打开时接管显示。之后进入触发课程也保留这个选择。
+        if (!forTargetCourse) _openedForTargetCourse = false;
+
         // 必须在创建窗口前同步，否则绑定读到的是旧值
         ShowDecibelMeter = _settings.ShowDecibelMeter;
         ShowCourseInfo = _settings.ShowCourseInfo;
@@ -1955,6 +1983,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
         _window.WindowState = WindowState.FullScreen;
         _window.Show();
+        _openedForTargetCourse = forTargetCourse;
         IsWindowVisible = true;
         SetMainWindowVisible(false);
         BeginFeishuSession();   // 进入大屏时钟：发「进入」通知
@@ -2124,6 +2153,13 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _window.WindowState = WindowState.FullScreen;
         // 从任务栏点回也算「回到大屏」：最小化时拉出来的 CI 主界面同样要收回去
         SetMainWindowVisible(false);
+    }
+
+    internal void HideForNonTargetCourse()
+    {
+        if (!IsWindowVisible || !_openedForTargetCourse) return;
+        BackgroundDiagnostics.Write("auto-trigger", "action=hide reason=non-target-course");
+        Hide();
     }
 
     public void Hide()
