@@ -199,7 +199,7 @@
                             <Button Content="刷新设备列表" Click="RefreshCameras_Click"
                                     FontSize="13" HorizontalAlignment="Left"/>
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                <TextBlock Grid.Column="0" Text="提醒字号" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="0" Text="摄像头提醒字号" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                                 <Slider x:Name="CameraAlertFontSlider" Grid.Column="1"
                                         Value="{Binding CameraAlertFontSize}" Minimum="15" Maximum="19"
@@ -367,20 +367,40 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="计数算法" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
+                        <ComboBox Grid.Column="1" SelectedIndex="{Binding NoiseAlgorithmVersionIndex, Mode=TwoWay}"
+                                  FontSize="13" MinWidth="180" HorizontalAlignment="Left">
+                            <ComboBoxItem Content="原算法（V2）"/>
+                            <ComboBoxItem Content="新算法（V3）"/>
+                        </ComboBox>
+                    </Grid>
+                    <TextBlock Text="{Binding NoiseAlgorithmDescription}" TextWrapping="Wrap" FontSize="11"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                    <CheckBox Content="上传我的算法选择，帮助开发者了解新算法是否被认可"
+                              IsChecked="{Binding ShareAlgorithmChoice, Mode=TwoWay}" FontSize="13"/>
+                    <TextBlock Text="仅上传所选项和插件版本，每次启动 ClassIsland 上传一次。"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="24,0,0,0"/>
+
+                    <!-- V3 才用这两项升级时长；V2 按整段占比，切到 V2 时整组隐藏 -->
                     <TextBlock Text="吵闹升级时长：两项满足一项即可。只累计达到「吵闹」档的时间。"
+                               IsVisible="{Binding IsNoiseAlgorithmV3}"
                                TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+                    <Grid IsVisible="{Binding IsNoiseAlgorithmV3}"
+                          ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
                         <TextBlock Grid.Row="0" Text="连续吵闹" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                         <Slider Grid.Row="0" Grid.Column="1" Value="{Binding NoisyContinuousSeconds, Mode=TwoWay}"
-                                Minimum="0.5" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                                Minimum="0.5" Maximum="10"
                                 AutomationProperties.Name="连续吵闹时长（秒）"/>
                         <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding NoisyContinuousSecondsText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="56" TextAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock Grid.Row="1" Text="10 秒内累计吵闹" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                         <Slider Grid.Row="1" Grid.Column="1" Value="{Binding NoisyWindowRequiredSeconds, Mode=TwoWay}"
-                                Minimum="0.5" Maximum="10" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                                Minimum="0.5" Maximum="10"
                                 AutomationProperties.Name="最近 10 秒内累计吵闹时长（秒）"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding NoisyWindowRequiredSecondsText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="56" TextAlignment="Center" VerticalAlignment="Center"/>
@@ -459,6 +479,24 @@
                 </StackPanel>
                 </Border>
 
+                <!-- 设置迁移（独立于外观） -->
+                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="14,12">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="设置迁移" FontSize="17" FontWeight="Bold"
+                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="导出设置" Click="ExportSettings_Click"/>
+                        <Button Content="导入设置" Click="ImportSettings_Click"/>
+                    </StackPanel>
+                    <TextBlock Text="导入与导出端均需 1.2.3.0 或更高版本。"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                    <TextBlock x:Name="SettingsMigrationStatus" TextWrapping="Wrap"/>
+                </StackPanel>
+                </Border>
+
                 <!-- 外观 -->
                 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -514,7 +552,10 @@
                                   IsChecked="{Binding BackgroundEnabled}" HorizontalAlignment="Left"/>
                     </Grid>
                     <CheckBox Content="玻璃自动降级" IsChecked="{Binding AutoGlassFallback, Mode=TwoWay}"
-                              ToolTip.Tip="负载持续偏高时先降低液态玻璃清晰度，再依次切换磨砂、半透明。"/>
+                              IsEnabled="{Binding BackgroundEnabled}"/>
+                    <TextBlock Text="负载持续偏高时先降低液态玻璃清晰度，再依次切换磨砂、半透明；负载恢复后自动回到原档位。"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                     <TextBlock Text="当前液态玻璃为较低清晰度" IsVisible="{Binding IsGlassResolutionReduced}"
                                FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <!-- 开关关着时整组同时压暗：光靠 IsEnabled 只能让下拉、按钮变灰，
@@ -636,6 +677,13 @@
                         <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     </StackPanel>
+                    <CheckBox IsChecked="{Binding FlipClockEnabled}" FontSize="14"
+                              ToolTip.Tip="每位数字一张带中缝的卡片，变化时翻牌过渡；关闭后回到单行纯文字时钟">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="icon" Text="{ci:LI Clock}" FontSize="13"/>
+                            <TextBlock Text="翻页时钟" FontSize="14" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </CheckBox>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="时钟字号" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
@@ -910,7 +958,7 @@
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" Margin="0,6,0,0">
                         <TextBlock Classes="icon" Text="{ci:LI TriangleAlert}" FontSize="13"
                                    Foreground="#d97706"/>
-                        <TextBlock Grid.Column="1" Text="免责声明：分贝记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
+                        <TextBlock Grid.Column="1" Text="免责声明：音量记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
                                    FontSize="12" Foreground="#d97706" TextWrapping="Wrap"/>
                     </Grid>
                 </StackPanel>

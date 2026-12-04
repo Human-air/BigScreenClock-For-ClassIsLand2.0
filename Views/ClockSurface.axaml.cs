@@ -335,6 +335,14 @@ public partial class ClockSurface : UserControl
         {
             UpdatePreviewPlaceholders();
         }
+
+        // 详情被外部清掉（退出大屏）：把弹幕定时器和播放标记一起停掉，
+        // 否则重进大屏时上一遍弹幕还会接着播一次
+        if (e.PropertyName == nameof(FullScreenClockViewModel.ExpandedAlertDetail)
+            && (DataContext as FullScreenClockViewModel)?.ExpandedAlertDetail is null)
+        {
+            StopMarquee(AlertDetailScroll);
+        }
     }
 
     /// <summary>
@@ -698,11 +706,15 @@ public partial class ClockSurface : UserControl
     }
 
     /// <summary>点在按钮、滑块、输入框、滚动区这类控件上时，不算「点屏幕」的手势。</summary>
-    private static bool IsInteractiveControl(object? source)
+    private bool IsInteractiveControl(object? source)
     {
         for (var visual = source as Visual; visual is not null; visual = visual.GetVisualParent())
+        {
             if (visual is Button or Slider or TextBox or ComboBox or CheckBox or ScrollViewer)
                 return true;
+            // 右上角日期本身点了会打开「关于」，三击日期不应再触发右侧半屏
+            if (ReferenceEquals(visual, DateBlock)) return true;
+        }
         return false;
     }
 
@@ -1304,15 +1316,19 @@ public partial class ClockSurface : UserControl
         (DataContext as FullScreenClockViewModel)?.Minimize();
     }
 
-    /// <summary>鼠标进入计数区域：显示底部记录规则</summary>
+    /// <summary>鼠标进入计数区域：显示记录规则。预览那份不弹，否则会和设置页共享状态再弹一份。</summary>
     private void CounterArea_PointerEntered(object? sender, PointerEventArgs e)
     {
+        if (IsPreview) return;
+        RulesPopup.IsOpen = true;
         if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = true;
     }
 
     /// <summary>鼠标离开计数区域：隐藏记录规则</summary>
     private void CounterArea_PointerExited(object? sender, PointerEventArgs e)
     {
+        if (IsPreview) return;
+        RulesPopup.IsOpen = false;
         if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = false;
     }
 }

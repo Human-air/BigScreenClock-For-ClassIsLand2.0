@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Threading;
+using EveningSelfStudyClock.Helpers;
 using EveningSelfStudyClock.Models;
 using EveningSelfStudyClock.NoiseDetection;
 using EveningSelfStudyClock.Services;
@@ -9,6 +10,38 @@ using NAudio.Wave;
 
 int checks = 0;
 void Check(bool condition, string message) { if (!condition) throw new Exception(message); checks++; }
+var migrationFolder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+var testManifest = Path.Combine(AppContext.BaseDirectory, "manifest.yml");
+File.WriteAllText(testManifest, "version: 1.2.2.0.6");
+try
+{
+    Check(SettingsMigration.SupportsVersion("1.2.2.0.6") &&
+        !SettingsMigration.SupportsVersion("1.2.2.0.5") &&
+        SettingsMigration.SupportsVersion("1.2.3.0.1"), "migration version gate");
+    using var exported = new MemoryStream();
+    await SettingsMigration.ExportAsync(exported, new PluginSettings
+    {
+        ClockFontSize = 123, BackgroundImageFile = "source-wallpaper", FeishuSecret = "source-secret"
+    });
+    var payload = System.Text.Encoding.UTF8.GetString(exported.ToArray());
+    Check(!payload.Contains("source-secret") && !payload.Contains("source-wallpaper"),
+        "migration export excludes machine-local settings");
+    var target = new PluginSettings { ClockFontSize = 200, FeishuSecret = "target-secret" };
+    exported.Position = 0;
+    await SettingsMigration.QueueAsync(exported, migrationFolder, target);
+    var targetPath = Path.Combine(migrationFolder, "Settings.json");
+    File.WriteAllText(targetPath, JsonSerializer.Serialize(target));
+    var imported = SettingsMigration.ApplyPending(targetPath, target);
+    Check(imported.ClockFontSize == 123 && imported.FeishuSecret == "target-secret",
+        "migration applies portable settings while preserving target credentials");
+    Check(Directory.GetFiles(migrationFolder, "*.bak").Length == 1 &&
+        ReferenceEquals(SettingsMigration.ApplyPending(targetPath, imported), imported),
+        "migration backs up original settings and consumes the pending import");
+}
+finally
+{
+    File.Delete(testManifest);
+}
 var size = new PixelSize(1920,1080);
 BackdropPreloadCache.Clear();
 Check(BackdropPreloadCache.TryBeginBuild(out var generation), "initial build");
@@ -34,6 +67,28 @@ BackdropPreloadCache.Publish(cached,generation);
 BackdropPreloadCache.EndBuild();
 BackdropPreloadCache.Clear();
 Check(cached.Disposed == 1, "cache clears resources exactly once");
+
+var defaultCameraSettings = new PluginSettings();
+var camerasInUse = new[]
+{
+    new CameraActivity("内置摄像头", "device-a", "未知程序"),
+    new CameraActivity("内置摄像头", "device-b", "教室集控"),
+};
+List<AlertInfo> CameraAlerts(PluginSettings settings) => CameraAlertBuilder.Build(
+    settings.MonitoredCameras, camerasInUse, settings.CameraAlertFontSize, settings.CameraListFilled);
+Check(CameraAlerts(defaultCameraSettings).Count == 1,
+    "fresh settings show occupied cameras before the settings page has populated selection");
+defaultCameraSettings.CameraListFilled = true;
+Check(CameraAlerts(defaultCameraSettings).Count == 0, "deselecting every device suppresses camera reminders");
+defaultCameraSettings.MonitoredCameras.Add(new MonitoredCamera("内置摄像头", "DEVICE-B").ToSettingValue());
+Check(CameraAlerts(defaultCameraSettings).Single().Detail?.Contains("教室集控") == true,
+    "camera selection uses the interface path and ignores its casing, even if another camera has the same name");
+defaultCameraSettings.CameraListFilled = false;
+Check(CameraAlerts(defaultCameraSettings).Single().Detail?.Contains("教室集控") == true,
+    "a stored selection still limits alerts before selection initialization");
+defaultCameraSettings.MonitoredCameras.Clear();
+Check(CameraAlertBuilder.Build(defaultCameraSettings.MonitoredCameras, [], selectionInitialized: false).Count == 0,
+    "first-run defaults do not create an alert without an operating-system activity report");
 
 object? Field(object obj,string name) => obj.GetType().GetField(name,BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(obj);
 // Load the production settings model with the same serializer used by ConfigureFileHelper.
@@ -84,4 +139,18 @@ var disposed = WaveInEvent.Disposed;
 WaveInEvent.ThrowOnStop = true;
 meter.StopMonitoring();
 Check(WaveInEvent.Disposed == disposed + 1, "device must be disposed even when stop throws");
+
+// 翻页时钟是可选外观，默认必须关闭：老用户升级上来不该被换掉原来的单行时钟。
+Check(!new PluginSettings().FlipClockEnabled, "flip clock defaults to off for a fresh install");
+Check(new PluginSettings { FlipClockEnabled = true }.FlipClockEnabled, "flip clock stays opt-in through the setter");
+
+// 翻牌覆盖色：必须是不透明实色，否则翻页时后层旧数字会透出来（叠影）。
+var flipDark = FlipFlapCoverage.Build(false, Avalonia.Media.Colors.Black, false);
+var flipLight = FlipFlapCoverage.Build(true, Avalonia.Media.Colors.White, false);
+Check(flipDark.A == 255 && flipLight.A == 255, "flip flap cover is opaque over a flat background");
+// 深底叠白、浅底叠黑：深色主题应比底色亮，浅色主题应比底色暗
+Check(flipDark.R > 0 && flipDark.R < 0x60, "dark theme cover lifts the black background a little");
+Check(flipLight.R > 0x80 && flipLight.R < 255, "light theme cover darkens the white background a little");
+Check(FlipFlapCoverage.Build(false, Avalonia.Media.Colors.Black, true).A == FlipFlapCoverage.ImageAlpha,
+    "background image keeps a sliver of texture instead of a flat patch");
 Console.WriteLine($"PASS: {checks} regression checks");

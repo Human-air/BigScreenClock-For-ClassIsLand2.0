@@ -31,6 +31,9 @@ public class PluginSettings : INotifyPropertyChanged
     private double _noisySustainSeconds = 1.0;
     private double _noisyContinuousSeconds = NoiseEventDetector.DefaultNoisyContinuousSeconds;
     private double _noisyWindowRequiredSeconds = NoiseEventDetector.DefaultNoisyWindowRequiredSeconds;
+    private int _noiseAlgorithmVersion = 2;
+    private bool _algorithmChoicePrompted;
+    private bool _shareAlgorithmChoice = true;
     private double _fallWindowSeconds = 5.0;
     private double _samplingIntervalSeconds = 0.2;
     private bool _enableNoiseDebugLog;
@@ -39,6 +42,7 @@ public class PluginSettings : INotifyPropertyChanged
     private int _logKeepMinutes = 10;
     private int _logKeepMinKb = 100;
     private int _clockFontSize = 180;
+    private bool _flipClockEnabled;                 // 翻页时钟：每位数字一张卡片，变化时翻牌（默认关闭）
     private double _clockPositionPercent = 30;      // 时钟中心在主体区高度的 30% 处
     private double _volumePositionPercent = 80;     // 音量条中心在主体区高度的 80% 处
     private int _displayRegion;
@@ -67,7 +71,7 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showTextReminder = true;
     private bool _showRainReminder = true;
     private bool _showEmojiSubtitles = true;
-    private bool _showTrayMenuEntry = true;
+    private bool _showTrayMenuEntry = false;
     private bool _pauseWhenMinimized = true;
     private int _minimizePauseMinutes = 5;
     private bool _showCameraReminder = true;
@@ -492,10 +496,49 @@ public class PluginSettings : INotifyPropertyChanged
         set => SetNoisyPromotionSeconds(ref _noisyWindowRequiredSeconds, value);
     }
 
+    /// <summary>计数算法版本：3 = V3 连续/窗口锁定（推荐），2 = V2 整段占比。</summary>
+    public int NoiseAlgorithmVersion
+    {
+        get => _noiseAlgorithmVersion;
+        set
+        {
+            var v = value == 2 ? 2 : 3;
+            if (v == _noiseAlgorithmVersion) return;
+            _noiseAlgorithmVersion = v;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>是否已经弹过计数算法选择窗口（更新后只弹一次）。</summary>
+    public bool AlgorithmChoicePrompted
+    {
+        get => _algorithmChoicePrompted;
+        set
+        {
+            if (_algorithmChoicePrompted == value) return;
+            _algorithmChoicePrompted = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>是否允许上传计数算法的选择（仅算法与插件版本，不含课堂数据）。</summary>
+    public bool ShareAlgorithmChoice
+    {
+        get => _shareAlgorithmChoice;
+        set
+        {
+            if (_shareAlgorithmChoice == value) return;
+            _shareAlgorithmChoice = value;
+            OnPropertyChanged();
+        }
+    }
+
     private void SetNoisyPromotionSeconds(ref double current, double value, [CallerMemberName] string? name = null)
     {
         if (!double.IsFinite(value)) return;
-        var seconds = Math.Clamp(value, NoiseEventDetector.MinNoisyPromotionSeconds, NoiseEventDetector.NoisyWindowSeconds);
+        // 滑块无级拖动，值保留到 0.1 秒
+        var seconds = Math.Round(
+            Math.Clamp(value, NoiseEventDetector.MinNoisyPromotionSeconds, NoiseEventDetector.NoisyWindowSeconds), 1);
         if (current == seconds) return;
         current = seconds;
         OnPropertyChanged(name);
@@ -571,6 +614,17 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _clockFontSize;
         set { _clockFontSize = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 翻页时钟：每位数字一张带中缝的圆角卡片，数字变化时翻牌过渡；
+    /// 关闭后回到原来的单行纯文字时钟。
+    /// 默认关闭——大多数教室只想看时间，不该一升级就换掉原来的样式，要用的自己在设置里开。
+    /// </summary>
+    public bool FlipClockEnabled
+    {
+        get => _flipClockEnabled;
+        set { _flipClockEnabled = value; OnPropertyChanged(); }
     }
 
     /// <summary>

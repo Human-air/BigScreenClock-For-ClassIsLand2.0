@@ -1,6 +1,20 @@
 using System.Collections.Concurrent;
 namespace Avalonia { public readonly record struct PixelSize(int Width, int Height); }
-namespace Avalonia.Media { public readonly struct Color { } }
+namespace Avalonia.Media {
+ // 只实现翻牌覆盖色用到的那几个成员：足够跑纯颜色合成，不引入真的 Avalonia 依赖。
+ public readonly struct Color {
+  public byte A { get; }
+  public byte R { get; }
+  public byte G { get; }
+  public byte B { get; }
+  private Color(byte a, byte r, byte g, byte b) { A = a; R = r; G = g; B = b; }
+  public static Color FromArgb(byte a, byte r, byte g, byte b) => new(a, r, g, b);
+ }
+ public static class Colors {
+  public static Color Black => Color.FromArgb(255, 0, 0, 0);
+  public static Color White => Color.FromArgb(255, 255, 255, 255);
+ }
+}
 namespace Avalonia.Threading {
  public class Dispatcher {
  public static Dispatcher UIThread { get; } = new();

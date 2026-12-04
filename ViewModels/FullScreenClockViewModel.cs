@@ -113,6 +113,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private readonly ObservableCollection<NoiseLevelSlotItem> _noiseLevelSlots = new();
 
     private string _currentTime = "00:00:00";
+    private string _flipH1 = "0", _flipH2 = "0", _flipM1 = "0", _flipM2 = "0", _flipS1 = "0", _flipS2 = "0";
+    private bool _useFlipClock;                     // 与设置项同默认：关闭，构造时再从设置里读一次
     private string _currentDate = "";
     private string _currentCourseName = "";
     private string _currentClassName = "";
@@ -174,6 +176,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _decibelService.PropertyChanged += OnDecibelPropertyChanged;
         _decibelService.NoiseEventRaised += OnNoiseEventRaised;
         _settings.PropertyChanged += OnSettingsPropertyChanged;
+        _useFlipClock = _settings.FlipClockEnabled;
 
         for (var i = 0; i < SlotNames.Length; i++)
             _noiseLevelSlots.Add(new NoiseLevelSlotItem(SlotNames[i], SlotTextBrushesDark[i], SlotReachedBrushesDark[i]));
@@ -210,12 +213,17 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             CourseInfoFontSize = _settings.CourseInfoFontSize;
             CountFontSize = _settings.CountFontSize;
         }
+        else if (args.PropertyName == nameof(PluginSettings.FlipClockEnabled))
+        {
+            UseFlipClock = _settings.FlipClockEnabled;
+        }
         else if (args.PropertyName is nameof(PluginSettings.SkipFirst3Min)
             or nameof(PluginSettings.SkipFirstMinutes)
             or nameof(PluginSettings.NoisySustainSeconds)
             or nameof(PluginSettings.FallWindowSeconds)
             or nameof(PluginSettings.NoisyContinuousSeconds)
-            or nameof(PluginSettings.NoisyWindowRequiredSeconds))
+            or nameof(PluginSettings.NoisyWindowRequiredSeconds)
+            or nameof(PluginSettings.NoiseAlgorithmVersion))
         {
             OnPropertyChanged(nameof(CountRulesText));
         }
@@ -225,6 +233,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             or nameof(PluginSettings.ShowTextReminder)
             or nameof(PluginSettings.ShowRainReminder))
         {
+            // 总开关关掉时，顶部已展开的预警详情弹幕也一并收起
+            if (args.PropertyName == nameof(PluginSettings.ShowReminderPanel) && !_settings.ShowReminderPanel)
+                ExpandedAlertDetail = null;
             NotifyReminderChanged();
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowEarthquakeReminder))
@@ -415,6 +426,96 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         set { _currentTime = value; OnPropertyChanged(); }
     }
 
+    // ===== 翻页时钟：把 HH:mm:ss 拆成六位数字，每位一张卡片 =====
+
+    /// <summary>是否使用翻页时钟（设置项）。false 时回到单行纯文字时钟。</summary>
+    public bool UseFlipClock
+    {
+        get => _useFlipClock;
+        private set
+        {
+            if (_useFlipClock == value) return;
+            _useFlipClock = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(UseClassicClock));
+        }
+    }
+
+    /// <summary>是否使用经典单行文字时钟（翻页时钟的反面，供 XAML 切换两套布局）。</summary>
+    public bool UseClassicClock => !_useFlipClock;
+
+    public string FlipH1 { get => _flipH1; private set => SetFlipDigit(ref _flipH1, value, nameof(FlipH1)); }
+    public string FlipH2 { get => _flipH2; private set => SetFlipDigit(ref _flipH2, value, nameof(FlipH2)); }
+    public string FlipM1 { get => _flipM1; private set => SetFlipDigit(ref _flipM1, value, nameof(FlipM1)); }
+    public string FlipM2 { get => _flipM2; private set => SetFlipDigit(ref _flipM2, value, nameof(FlipM2)); }
+    public string FlipS1 { get => _flipS1; private set => SetFlipDigit(ref _flipS1, value, nameof(FlipS1)); }
+    public string FlipS2 { get => _flipS2; private set => SetFlipDigit(ref _flipS2, value, nameof(FlipS2)); }
+
+    private void SetFlipDigit(ref string field, string value, string propertyName)
+    {
+        if (field == value) return;
+        field = value;
+        OnPropertyChanged(propertyName);
+    }
+
+    /// <summary>翻页卡片底色：深色主题在黑底上叠一层微亮白、浅色主题叠一层微亮黑，保证卡片轮廓能从背景里分出来。</summary>
+    public IBrush FlipCardBackground =>
+        OverlayBrush(Chrome.IsLight ? FlipFlapCoverage.CardAlphaLight : FlipFlapCoverage.CardAlphaDark);
+
+    /// <summary>翻页卡片描边：比底色更实一档的同色系叠加色，1.5px 边在深/浅背景上都看得清。</summary>
+    public IBrush FlipCardBorder => OverlayBrush(Chrome.IsLight ? (byte)0x47 : (byte)0x61);
+
+    /// <summary>翻页卡片中缝：比描边更淡，只作上下两半的分界。</summary>
+    public IBrush FlipDividerBrush => OverlayBrush(Chrome.IsLight ? (byte)0x26 : (byte)0x38);
+
+    /// <summary>后层牌板底色：常驻当前数字，比外层卡片再抬一档，翻牌移开后露出这一块。</summary>
+    public IBrush FlipPlateBackground =>
+        OverlayBrush(Chrome.IsLight ? FlipFlapCoverage.PlateAlphaLight : FlipFlapCoverage.PlateAlphaDark);
+
+    /// <summary>上层翻动牌底色：静止时与后牌同色，翻页过程中靠压扁和投影表现翻动层次。</summary>
+    public IBrush FlipFlapBackground => FlipPlateBackground;
+
+    /// <summary>
+    /// 翻动牌展开时的覆盖底色：牌面本身是半透明叠加色，直接盖会把后层旧数字透出来（叠影），
+    /// 所以翻动期间换成按底色合成的实色。静止时仍用 <see cref="FlipFlapBackground"/>，外观不变。
+    /// </summary>
+    public IBrush FlipFlapCover
+    {
+        get
+        {
+            _flipFlapCover ??= BuildFlipFlapCover();
+            return _flipFlapCover;
+        }
+    }
+
+    /// <summary>
+    /// 翻牌是否先让旧数字淡出、再让新数字翻入。
+    /// 开着自定义背景 / 玻璃时牌面是半透明的，扮不出"盖住"的效果，糊一块实色又会和背景打架，
+    /// 所以改成旧数字先退场；纯色底（黑 / 白）仍用不透明覆盖，翻页时旧数字还在牌下。
+    /// </summary>
+    public bool FlipFadeBeforeFlip => _settings.BackgroundEnabled;
+
+    /// <summary>按当前主题明暗取叠加色：深底叠白、浅底叠黑，再套一层透明度。</summary>
+    private IBrush OverlayBrush(byte alpha)
+    {
+        var baseColor = Chrome.IsLight ? Color.Parse("#000000") : Color.Parse("#FFFFFF");
+        return new SolidColorBrush(Color.FromArgb(alpha, baseColor.R, baseColor.G, baseColor.B));
+    }
+
+    /// <summary>
+    /// 生成翻动牌的覆盖色：按「牌面 → 卡片 → 底色」合成实色，翻页时不透出后层旧数字。
+    /// 有自定义背景图时底色是图片、算不出来，交给 <see cref="FlipFlapCoverage"/> 用近不透明色兜底。
+    /// </summary>
+    private IBrush BuildFlipFlapCover()
+    {
+        var background = Color.TryParse(BackgroundColor, out var parsed)
+            ? parsed
+            : Chrome.IsLight ? Colors.White : Colors.Black;
+        return new SolidColorBrush(FlipFlapCoverage.Build(Chrome.IsLight, background, _settings.BackgroundEnabled));
+    }
+
+    private IBrush? _flipFlapCover;
+
     public string CurrentDate
     {
         get => _currentDate;
@@ -456,6 +557,13 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     /// <summary>数字用表格宽度（tnum）：秒数跳动时整行不左右抖。</summary>
     public FontFeatureCollection ClockFontFeatures { get; } =
         new FontFeatureCollection { FontFeature.Parse("tnum") };
+
+    /// <summary>
+    /// 翻页数字专用：内嵌的七段数码管字体（DSEG7 Classic，OFL 1.1）。
+    /// 经典单行时钟仍跟随 CI 主界面字体，不受这里影响。
+    /// </summary>
+    public FontFamily FlipFontFamily { get; } = FontFamily.Parse(
+        "avares://EveningSelfStudyClock/Assets/Fonts/DSEG7Classic-Bold.ttf#DSEG7 Classic");
 
     /// <summary>读不到 CI 字体设置时的回退（原来的窗口字体）。</summary>
     private const string DefaultClockFont = "Microsoft YaHei UI, SimHei, sans-serif";
@@ -509,6 +617,14 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ProgressTrackBrush));
         OnPropertyChanged(nameof(WeatherBrush));   // 非降水天气的天气块用主题正文色，换主题要跟着变
         OnPropertyChanged(nameof(ReminderTextBrush));   // 文本组件没自定义颜色时也跟着主题正文色
+        OnPropertyChanged(nameof(FlipCardBackground));
+        OnPropertyChanged(nameof(FlipCardBorder));
+        OnPropertyChanged(nameof(FlipDividerBrush));
+        OnPropertyChanged(nameof(FlipPlateBackground));
+        OnPropertyChanged(nameof(FlipFlapBackground));
+        _flipFlapCover = BuildFlipFlapCover();
+        OnPropertyChanged(nameof(FlipFlapCover));
+        OnPropertyChanged(nameof(FlipFadeBeforeFlip));
         RefreshSemanticColors();
     }
 
@@ -863,7 +979,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     }
 
     /// <summary>降雨提醒可见性：跟随独立「多久下雨」开关，且有降雨数据。</summary>
-    public bool ShowRainReminder => _settings.ShowRainReminder && !string.IsNullOrEmpty(_rainReminderTitle);
+    public bool ShowRainReminder => _settings.ShowReminderPanel && _settings.ShowRainReminder && !string.IsNullOrEmpty(_rainReminderTitle);
     public string WeatherText => _reminderData.WeatherText ?? "";
     public string ReminderText => _reminderData.TextContent ?? "";
 
@@ -904,12 +1020,12 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     }
     public bool HasExpandedAlert => !string.IsNullOrEmpty(_expandedAlertDetail);
 
-    // 组合可见性：子开关 && 有数据
-    public bool ShowWeatherRow => _settings.ShowWeatherReminder && _reminderData.HasWeather;
+    // 组合可见性：提醒总开关 && 子开关 && 有数据
+    public bool ShowWeatherRow => _settings.ShowReminderPanel && _settings.ShowWeatherReminder && _reminderData.HasWeather;
     // 预警开关的过滤在 UpdateAlertItems() 里做（摄像头占用那条不受天气「预警」开关影响）
-    public bool ShowAlertsRow => _reminderData.HasAlerts;
-    public bool ShowCountdownRow => _settings.ShowCountdownReminder && _reminderData.HasCountdown;
-    public bool ShowTextRow => _settings.ShowTextReminder && _reminderData.HasText;
+    public bool ShowAlertsRow => _settings.ShowReminderPanel && _reminderData.HasAlerts;
+    public bool ShowCountdownRow => _settings.ShowReminderPanel && _settings.ShowCountdownReminder && _reminderData.HasCountdown;
+    public bool ShowTextRow => _settings.ShowReminderPanel && _settings.ShowTextReminder && _reminderData.HasText;
 
     // 提醒面板项：未并入第一行的 降雨/倒计时/文本 才在面板显示（天气永不在面板，预警始终在面板）
     public bool ShowRainReminderPanel => ShowRainReminder && !ShowRainMergedInFirstRow;
@@ -1712,8 +1828,11 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             {
                 $"一段噪音累计满 {_settings.NoisySustainSeconds:0.#} 秒，段结束时记一次",
                 $"一段内回落不超过 {_settings.FallWindowSeconds:0.#} 秒并成一次",
-                $"连续吵闹 {_settings.NoisyContinuousSeconds:0.#} 秒，或最近 {NoiseEventDetector.NoisyWindowSeconds:0.#} 秒内累计吵闹 {_settings.NoisyWindowRequiredSeconds:0.#} 秒后，本段锁定为「吵闹」，否则记「一般」",
             };
+            if (_settings.NoiseAlgorithmVersion == 2)
+                parts.Add("一段噪音按一般/吵闹的时长占比归属：吵闹占一半及以上记「吵闹」，否则记「一般」");
+            else
+                parts.Add($"连续吵闹 {_settings.NoisyContinuousSeconds:0.#} 秒，或最近 {NoiseEventDetector.NoisyWindowSeconds:0.#} 秒内累计吵闹 {_settings.NoisyWindowRequiredSeconds:0.#} 秒后，本段锁定为「吵闹」，否则记「一般」");
             if (_settings.SkipFirst3Min) parts.Add($"上课开始后 {_settings.SkipFirstMinutes} 分钟内不记录");
             return string.Join("，", parts);
         }
@@ -1737,6 +1856,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         ClockFontSize = _settings.ClockFontSize;
         CourseInfoFontSize = _settings.CourseInfoFontSize;
         CountFontSize = _settings.CountFontSize;
+        UseFlipClock = _settings.FlipClockEnabled;
 
         // 主题色不在这里 Apply 回设置（那是设置页自己的事），只按当前生效的颜色重算画刷
         RefreshChrome();
@@ -1758,6 +1878,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         ClockFontSize = _settings.ClockFontSize;
         CourseInfoFontSize = _settings.CourseInfoFontSize;
         CountFontSize = _settings.CountFontSize;
+        UseFlipClock = _settings.FlipClockEnabled;
         // 主题：跟随档下 CI 主题可能在别处被改过 → 先按当前生效主题写好颜色，再刷新外观绑定
         ApplyThemePalette();
         RefreshClockFont();
@@ -1805,6 +1926,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             SetMainWindowVisible(false);
             ResumeFromMinimizePause();   // 最小化超过设定时间被暂停的话，这里恢复运行
             RefreshAll();
+            ShowAlgorithmChoiceIfNeeded();   // 之前没选过的话，从任何入口进大屏都补弹一次
             return;
         }
 
@@ -1836,6 +1958,57 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         IsWindowVisible = true;
         SetMainWindowVisible(false);
         BeginFeishuSession();   // 进入大屏时钟：发「进入」通知
+        ShowAlgorithmChoiceIfNeeded();
+    }
+
+    private bool _algorithmChoiceShown;
+
+    /// <summary>更新后第一次进入大屏时弹一次计数算法选择；之后可在设置页修改。</summary>
+    private void ShowAlgorithmChoiceIfNeeded()
+    {
+        if (_algorithmChoiceShown || _settings.AlgorithmChoicePrompted)
+        {
+            BackgroundDiagnostics.Write("algorithm-choice",
+                $"skip shown={_algorithmChoiceShown} prompted={_settings.AlgorithmChoicePrompted}");
+            return;
+        }
+        if (!AlgorithmChoiceReporter.IsCollectionOpen)
+        {
+            BackgroundDiagnostics.Write("algorithm-choice", "skip collection closed");
+            return;
+        }
+        if (_window is not { IsVisible: true } owner)
+        {
+            BackgroundDiagnostics.Write("algorithm-choice", $"skip window visible={_window?.IsVisible}");
+            return;
+        }
+
+        _algorithmChoiceShown = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            try
+            {
+                // 设置页的「致用户的一封信」也是 Topmost，先收掉，免得盖住选择窗口
+                CloseLetterWindows();
+                var dialog = new NoiseAlgorithmChoiceWindow(_settings) { Topmost = true };
+                _ = dialog.ShowDialog(owner);
+                BackgroundDiagnostics.Write("algorithm-choice", "dialog shown");
+            }
+            catch (Exception ex)
+            {
+                BackgroundDiagnostics.Write("algorithm-choice", "dialog failed", ex);
+                _algorithmChoiceShown = false;   // 下次进入大屏再试
+            }
+        }, DispatcherPriority.Normal);
+    }
+
+    private static void CloseLetterWindows()
+    {
+        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        foreach (var window in desktop.Windows.OfType<LetterWindow>().ToList())
+        {
+            try { window.Close(); } catch { }
+        }
     }
 
     /// <summary>
@@ -1968,6 +2141,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         CancelMinimizePause();
         _pausedForMinimize = false;
         _window?.Hide();
+        _algorithmChoiceShown = false;   // 还没选过算法的话，下次进入大屏再弹
         StopUpdateTimer();
         StopAntiScreensaver();
         _decibelService.StopMonitoring();
@@ -2037,6 +2211,13 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         var date = now.ToString("yyyy年M月d日 dddd");
         if (CurrentTime != time) CurrentTime = time;
         if (CurrentDate != date) CurrentDate = date;
+        // HH:mm:ss 定长 8 位：0,1 时；3,4 分；6,7 秒
+        FlipH1 = time[0].ToString();
+        FlipH2 = time[1].ToString();
+        FlipM1 = time[3].ToString();
+        FlipM2 = time[4].ToString();
+        FlipS1 = time[6].ToString();
+        FlipS2 = time[7].ToString();
         UpdateDateSubtitle();
     }
 
