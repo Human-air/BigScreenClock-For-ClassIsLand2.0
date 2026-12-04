@@ -7,3 +7,6 @@ devbuild.txt
 
 # 本地过程文档/审计记录，不上传到 GitHub
 docs/
+
+# 给协作 AI 的仓库约定，只留在本地
+AGENTS.md
