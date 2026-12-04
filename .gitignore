@@ -1,0 +1,9 @@
+bin/
+obj/
+cipx/
+.vs/
+*.user
+devbuild.txt
+
+# 本地过程文档/审计记录，不上传到 GitHub
+docs/
