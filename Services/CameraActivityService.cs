@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using EveningSelfStudyClock.Helpers;
@@ -34,6 +35,7 @@ public sealed class CameraActivityService : IDisposable
     private bool _mfStarted;
     private bool _started;
     private readonly object _reportGate = new();
+    private readonly ConcurrentDictionary<string, string?> _usbCameraParents = new(StringComparer.OrdinalIgnoreCase);
     private object? _reportSession;
     private (int Devices, long ActivityEntries, int StreamingDevices, int Occupied, int Failures)? _lastReportCounts;
 
@@ -45,6 +47,9 @@ public sealed class CameraActivityService : IDisposable
     /// 认设备得靠路径，见 <see cref="MonitoredCamera.Matches"/>。
     /// </summary>
     public IReadOnlyList<CameraActivity> Occupancy => _occupancy;
+
+    internal string? FindUsbCameraParent(string interfacePath)
+        => _usbCameraParents.GetOrAdd(interfacePath, UsbCameraParent.Find);
 
     /// <summary>摄像头检测是否可用（MF 平台起得来、监视器建得出来）。</summary>
     public bool IsSupported { get; private set; }
@@ -111,6 +116,7 @@ public sealed class CameraActivityService : IDisposable
             _reportSession = null;
             _occupancy = Empty;
         }
+        _usbCameraParents.Clear();
         var monitor = _monitor;
         _monitor = null;
         _started = false;

@@ -90,6 +90,34 @@ defaultCameraSettings.MonitoredCameras.Clear();
 Check(CameraAlertBuilder.Build(defaultCameraSettings.MonitoredCameras, [], selectionInitialized: false).Count == 0,
     "first-run defaults do not create an alert without an operating-system activity report");
 
+const string selectedUsbInterface = @"\\?\usb#vid_254a&pid_0c0a&mi_02#7&11111111&0&0002#{e5323777-f976-4f5b-9b55-b94699c46e44}\global";
+const string streamingUsbInterface = @"\\?\USB#VID_254A&PID_0C0A&MI_06#7&11111111&0&0006#{24e552d7-6523-47f7-a647-d3465bf1f5ca}\global";
+const string otherUsbInterface = @"\\?\USB#VID_254A&PID_0C0A&MI_06#7&22222222&0&0006#{24e552d7-6523-47f7-a647-d3465bf1f5ca}\global";
+string[] selectedUsbCamera = [new MonitoredCamera("Smart Camera", selectedUsbInterface).ToSettingValue()];
+var usbParents = new Dictionary<string, string>
+{
+    [selectedUsbInterface] = @"USB\VID_254A&PID_0C0A\INSTANCE_A",
+    [streamingUsbInterface] = @"usb\vid_254a&pid_0c0a\instance_a",
+    [otherUsbInterface] = @"USB\VID_254A&PID_0C0A\INSTANCE_B",
+};
+string? ResolveUsbParent(string link) => usbParents.GetValueOrDefault(link);
+
+var usbStream = new CameraActivity(streamingUsbInterface, streamingUsbInterface, "media_capture");
+var siblingAlert = CameraAlertBuilder.Build(selectedUsbCamera, [usbStream],
+    resolveUsbParent: ResolveUsbParent).Single();
+Check(siblingAlert.Detail == "media_capture 正在使用 Smart Camera",
+    "a stream from the selected physical USB camera matches across MI_02 and MI_06");
+Check(CameraAlertBuilder.Build(selectedUsbCamera, [new("Smart Camera", otherUsbInterface, "media_capture")],
+    resolveUsbParent: ResolveUsbParent).Count == 0,
+    "another camera of the same USB model and name does not match");
+Check(CameraAlertBuilder.Build(selectedUsbCamera, [usbStream], resolveUsbParent: _ => null).Count == 0,
+    "ambiguous USB links do not match when the system cannot identify their parent devices");
+Check(CameraAlertBuilder.Build([], [usbStream], resolveUsbParent: ResolveUsbParent).Count == 0,
+    "USB sibling matching honors deselect all");
+Check(CameraAlertBuilder.Build(selectedUsbCamera, [new("Smart Camera", selectedUsbInterface, "camera")],
+    resolveUsbParent: _ => throw new InvalidOperationException()).Count == 1,
+    "an exact camera selection does not require a USB lookup");
+
 object? Field(object obj,string name) => obj.GetType().GetField(name,BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(obj);
 // Load the production settings model with the same serializer used by ConfigureFileHelper.
 var legacySettings = JsonSerializer.Deserialize<PluginSettings>("""{"NoisySustainSeconds":1.5}""")!;

@@ -22,13 +22,15 @@ public static class CameraAlertBuilder
     /// <param name="selectionInitialized">尚未配置且名单为空时，首次运行默认提醒所有已上报的摄像头。</param>
     /// <param name="occupancy">当前占用快照。</param>
     /// <param name="titleFontSize">面板上这一条的字号（设置里可调）。</param>
+    /// <param name="resolveUsbParent">按接口路径查找所属的物理 USB 设备实例，用于匹配复合摄像头的其他接口。</param>
     /// <remarks>
     /// 认设备见 <see cref="MonitoredCamera.Matches"/>（优先按接口路径，认不出才退回按名字）。
     /// 结果按设备名排序，保证同一状态下每次顺序一致（顺序变了预警列表会反复重建，
     /// 把正在看的详情弹幕打断）；同名设备只出一条，免得同一个名字在面板上叠两行。
     /// </remarks>
     public static List<AlertInfo> Build(IEnumerable<string> monitoredDevices, IReadOnlyList<CameraActivity> occupancy,
-                                        double titleFontSize = AlertInfo.DefaultFontSize, bool selectionInitialized = true)
+                                        double titleFontSize = AlertInfo.DefaultFontSize, bool selectionInitialized = true,
+                                        Func<string, string?>? resolveUsbParent = null)
     {
         var result = new List<AlertInfo>();
         var wanted = monitoredDevices
@@ -42,10 +44,24 @@ public static class CameraAlertBuilder
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var activity in occupancy.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase))
         {
-            if (!useDefaultSelection && !wanted.Any(m => m.Matches(activity.Name, activity.SymbolicLink))) continue;
+            var selected = wanted.FirstOrDefault(m => m.Matches(activity.Name, activity.SymbolicLink));
+            if (selected == default && !useDefaultSelection)
+            {
+                if (resolveUsbParent is null || activity.SymbolicLink.Length == 0) continue;
+                var parent = resolveUsbParent(activity.SymbolicLink);
+                if (string.IsNullOrEmpty(parent)) continue;
 
-            var device = activity.Name.Length > 0 ? activity.Name : activity.SymbolicLink;
-            if (device.Length == 0 || !seen.Add(device)) continue;
+                selected = wanted.FirstOrDefault(m => m.SymbolicLink.Length > 0 &&
+                    string.Equals(parent, resolveUsbParent(m.SymbolicLink), StringComparison.OrdinalIgnoreCase));
+                if (selected == default) continue;
+            }
+
+            var device = selected.Name;
+            if (string.IsNullOrWhiteSpace(device))
+                device = activity.Name.Length > 0 &&
+                    !string.Equals(activity.Name, activity.SymbolicLink, StringComparison.OrdinalIgnoreCase)
+                    ? activity.Name : "摄像头";
+            if (!seen.Add(device)) continue;
 
             var who = string.IsNullOrWhiteSpace(activity.Process) ? "某个程序" : activity.Process.Trim();
             result.Add(new AlertInfo

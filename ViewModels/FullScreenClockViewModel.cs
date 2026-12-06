@@ -1762,7 +1762,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         var occupancy = _cameraService.Occupancy;
         var cameraAlerts = _settings.ShowCameraReminder
             ? CameraAlertBuilder.Build(_settings.MonitoredCameras, occupancy,
-                                       _settings.CameraAlertFontSize, _settings.CameraListFilled)
+                                       _settings.CameraAlertFontSize, _settings.CameraListFilled,
+                                       _cameraService.FindUsbCameraParent)
             : new List<AlertInfo>();
 
         var state = (Camera: _settings.ShowCameraReminder, Panel: _settings.ShowReminderPanel,
