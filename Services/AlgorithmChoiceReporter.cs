@@ -38,8 +38,10 @@ public static class AlgorithmChoiceReporter
                 using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
                 var json = JsonSerializer.Serialize(new
                 {
+                    deviceId = settings.DeviceId,
                     algorithm = settings.NoiseAlgorithmVersion,
                     pluginVersion = PluginVersion.Current,
+                    satisfaction = settings.Satisfaction,
                     at = DateTimeOffset.UtcNow
                 });
                 using var content = new StringContent(json, Encoding.UTF8, "application/json");

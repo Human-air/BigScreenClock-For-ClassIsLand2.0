@@ -2,7 +2,7 @@ using EveningSelfStudyClock.Models;
 
 namespace EveningSelfStudyClock.Helpers;
 
-internal enum GlassFallbackReason { SlowRendering, RenderingFailed, UiStall }
+internal enum GlassFallbackReason { SlowRendering, RenderingFailed, UiStall, FrameDrop }
 
 /// <summary>先降低折射分辨率，再根据当前档位的新压力逐级降档。</summary>
 internal sealed class AdaptiveGlassQuality

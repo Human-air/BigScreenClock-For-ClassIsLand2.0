@@ -238,6 +238,12 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 ExpandedAlertDetail = null;
             NotifyReminderChanged();
         }
+        else if (args.PropertyName is nameof(PluginSettings.DateDisplayMode))
+        {
+            OnPropertyChanged(nameof(DateDisplayModeIndex));
+            OnPropertyChanged(nameof(ShowGregorianDate));
+            OnPropertyChanged(nameof(ShowLunarDate));
+        }
         else if (args.PropertyName is nameof(PluginSettings.ShowEarthquakeReminder))
         {
             // 地震提醒开关：立刻显示/收起，不用等下一次整点刷新
@@ -247,7 +253,10 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             or nameof(PluginSettings.ShowCameraReminder)
             or nameof(PluginSettings.CameraAlertFontSize)
             or nameof(PluginSettings.MonitoredCameras)
-            or nameof(PluginSettings.CameraListFilled))
+            or nameof(PluginSettings.CameraListFilled)
+            or nameof(PluginSettings.ShowSolarTermReminder)
+            or nameof(PluginSettings.ShowCoolingReminder)
+            or nameof(PluginSettings.CoolingAlertThreshold))
         {
             // 预警/摄像头开关或勾选的设备变了 → 立刻重算条目（集合内容变化不会走上面那支）
             if (args.PropertyName is nameof(PluginSettings.ShowCameraReminder))
@@ -259,15 +268,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 else if (!_settings.ShowCameraReminder) _cameraService.StopMonitoring();
             }
             UpdateAlertItems();
-        }
-        else if (args.PropertyName is nameof(PluginSettings.ShowEmojiSubtitles))
-        {
-            // 颜文字开关：全部副标题即时重算（清空/恢复）
-            OnPropertyChanged(nameof(RainSubtitle));
-            OnPropertyChanged(nameof(HasRainSubtitle));
-            UpdateWeatherSubtitle();
-            UpdateDateSubtitle();
-            UpdateCountdownSubtitle();
         }
         else if (args.PropertyName is nameof(PluginSettings.ShowBellTime))
         {
@@ -522,6 +522,37 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         get => _currentDate;
         set { _currentDate = value; OnPropertyChanged(); }
     }
+
+    private string _lunarDateText = "";
+
+    /// <summary>农历日期文本（如「农历冬月初四」），按设置里的显示模式显隐。</summary>
+    public string LunarDateText
+    {
+        get => _lunarDateText;
+        private set
+        {
+            if (_lunarDateText == value) return;
+            _lunarDateText = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>日期显示模式：0 仅公历、1 仅农历、2 两者（上公历下农历）。</summary>
+    public int DateDisplayModeIndex
+    {
+        get => _settings.DateDisplayMode;
+        set
+        {
+            if (_settings.DateDisplayMode == value) return;
+            _settings.DateDisplayMode = value;
+            OnPropertyChanged(nameof(DateDisplayModeIndex));
+            OnPropertyChanged(nameof(ShowGregorianDate));
+            OnPropertyChanged(nameof(ShowLunarDate));
+        }
+    }
+
+    public bool ShowGregorianDate => _settings.DateDisplayMode != 1;
+    public bool ShowLunarDate => _settings.DateDisplayMode >= 1;
 
     public string CurrentCourseName
     {
@@ -1276,7 +1307,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         bool text = ShowTextRow;
 
         bool rainMerged = false, countdownMerged = false, textMerged = false;
-        const double spacing = 36;   // 与 XAML 里第一行 StackPanel 的 Spacing 保持一致（玻璃底要占位置）
+        const double spacing = 28;   // 与 XAML 里第一行 StackPanel 的 Spacing 保持一致（玻璃底要占位置）
         var threshold = MergeThreshold;
 
         if (weather)
@@ -1370,129 +1401,11 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private double _earthquakeAlertMaxWidth = double.PositiveInfinity;
 
 
-    // ===== 颜文字副标题（趣味提醒）：气温/天气旁、日期旁、倒计时旁、降雨旁的小字号副标题 =====
-    // 由「颜文字提醒」开关统一控制；关闭时全部清空、保留正文字幕。固定文本不轮换。
-
-    /// <summary>距最近降雨的小时数（0=正在下；null=未来无雨或未读到）。带伞副标题只在 6 小时内显示。</summary>
-    private int? _rainHours;
-
-    /// <summary>降雨提醒副标题：距离下雨 ≤6 小时才显示「记得带伞哦」（超过 6 小时只留主标题）；
-    /// 开关开启带颜文字，否则纯文字。</summary>
-    public string? RainSubtitle
-    {
-        get
-        {
-            if (_rainHours is not (>= 0 and <= 6)) return null;
-            return _settings.ShowEmojiSubtitles ? "记得带伞哦 (ノω≦)" : "记得带伞哦";
-        }
-    }
-    public bool HasRainSubtitle => RainSubtitle is not null;
-
     private string? _weatherCode;
-    private double? _weatherTempC;
+    private double? _todayMin;
+    private double? _tomorrowMin;
+    private string? _solarTermName;
 
-    /// <summary>雪/雨夹雪天气码（下雪优先显示保暖副标题，压过温度提示）。</summary>
-    private static readonly HashSet<string> SnowCodes = new() { "06", "13", "14", "15", "16", "17", "26", "27", "28" };
-    /// <summary>雾/霾天气码。</summary>
-    private static readonly HashSet<string> FogCodes = new() { "18", "22", "32" };
-
-    private string? _weatherSubtitle;
-    public string? WeatherSubtitle
-    {
-        get => _weatherSubtitle;
-        private set
-        {
-            if (_weatherSubtitle == value) return;
-            _weatherSubtitle = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasWeatherSubtitle));
-        }
-    }
-    public bool HasWeatherSubtitle => !string.IsNullOrEmpty(_weatherSubtitle);
-
-    private string? _dateSubtitle;
-    public string? DateSubtitle
-    {
-        get => _dateSubtitle;
-        private set
-        {
-            if (_dateSubtitle == value) return;
-            _dateSubtitle = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasDateSubtitle));
-        }
-    }
-    public bool HasDateSubtitle => !string.IsNullOrEmpty(_dateSubtitle);
-
-    private string? _countdownSubtitle;
-    public string? CountdownSubtitle
-    {
-        get => _countdownSubtitle;
-        private set
-        {
-            if (_countdownSubtitle == value) return;
-            _countdownSubtitle = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasCountdownSubtitle));
-        }
-    }
-    public bool HasCountdownSubtitle => !string.IsNullOrEmpty(_countdownSubtitle);
-
-    /// <summary>气温旁副标题：雪 > 雾霾 > 高温 > 低温，取最先命中的一项。</summary>
-    private void UpdateWeatherSubtitle()
-    {
-        string? s = null;
-        if (_settings.ShowEmojiSubtitles)
-        {
-            if (_weatherCode is { } code)
-            {
-                if (SnowCodes.Contains(code)) s = "注意保暖 (❁´ω`❁)";
-                else if (FogCodes.Contains(code)) s = "出门戴口罩 (´-ω-`)";
-            }
-            if (s is null && _weatherTempC is { } t)
-            {
-                if (t >= 36) s = "天太热，多喝水 (￣△￣;)";
-                else if (t >= 33) s = "记得防晒 (っ'ω')ﾉ";
-                else if (t <= 0) s = "冻手冻脚，注意保暖 (｡-_-｡)";
-                else if (t <= 8) s = "天冷多穿点 (｡>ㅅ<｡)";
-            }
-        }
-        WeatherSubtitle = s;
-    }
-
-    /// <summary>日期下方副标题：深夜 > 周五 > 月初（每秒刷新，到点自动切换）。</summary>
-    private void UpdateDateSubtitle()
-    {
-        string? s = null;
-        if (_settings.ShowEmojiSubtitles)
-        {
-            var now = DateTime.Now;
-            if (now.DayOfWeek == DayOfWeek.Thursday) s = "撑住！明天就能回家了！ (๑•̀ㅂ•́)و";
-            else if (now.Day == 1) s = "新的一个月，加油 (ง •̀_•́)ง";
-        }
-        DateSubtitle = s;
-    }
-
-    /// <summary>倒计时旁副标题：剩余 ≤30 天进入冲刺提示。</summary>
-    private void UpdateCountdownSubtitle()
-    {
-        string? s = null;
-        if (_settings.ShowEmojiSubtitles && _reminderData.CountdownRemaining is { } remaining)
-        {
-            var digits = new string(remaining.Where(char.IsDigit).ToArray());
-            if (int.TryParse(digits, out var days) && days is > 0 and <= 30)
-                s = "冲刺啦，冲鸭 (๑•̀ㅂ•́)و✧";
-        }
-        CountdownSubtitle = s;
-    }
-
-    /// <summary>从 CI 温度字符串（可能带 ℃/负号）解析数值，失败返回 null。</summary>
-    private static double? ParseTemp(string? t)
-    {
-        if (string.IsNullOrEmpty(t)) return null;
-        var s = new string(t.Where(c => char.IsDigit(c) || c == '-').ToArray());
-        return double.TryParse(s, out var v) ? v : null;
-    }
 
     /// <summary>用 TextLayout 独立测量文本实际渲染宽度（不依赖可视树布局，中英文混合也准确）。</summary>
     private static double TextWidth(string? s, double fontSize)
@@ -1574,6 +1487,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             var settingsPath = Path.Combine(CiDataDir, "Settings.json");
             if (!File.Exists(settingsPath)) return;
             var (code, temp, alerts) = CiWeatherReader.ReadLastWeather(settingsPath);
+            var (_, todayMin, _, tomorrowMin) = CiWeatherReader.ReadDailyTemperatures(settingsPath);
+            _todayMin = todayMin;
+            _tomorrowMin = tomorrowMin;
 
             _weatherAlerts.Clear();
             _weatherAlerts.AddRange(alerts);
@@ -1598,8 +1514,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             }
 
             _weatherCode = string.IsNullOrEmpty(code) ? null : code;
-            _weatherTempC = string.IsNullOrEmpty(temp) ? null : ParseTemp(temp);
-            _rainHours = CiWeatherReader.ReadRainHours(settingsPath);
             RainReminderTitle = CiWeatherReader.ReadRainReminder(settingsPath) ?? "";
             NotifyReminderChanged();
         }
@@ -1779,6 +1693,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         var merged = new List<AlertInfo>();
         if (_settings.ShowAlertsReminder) merged.AddRange(_weatherAlerts);
         merged.AddRange(cameraAlerts);
+        merged.AddRange(BuildSolarTermAlert());
+        merged.AddRange(BuildCoolingAlert());
 
         var changed = merged.Count != _reminderData.Alerts.Count
             || !merged.Zip(_reminderData.Alerts).All(p =>
@@ -1794,7 +1710,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 DisplayText = a.Title,
                 Icon = IconGlyph.Of(a.IconName),
                 Level = a.Level,
-                Foreground = AlertBrush(a.Level, Chrome.IsLight),
+                Foreground = a.ColorHex is { Length: > 0 } hex
+                    ? new SolidColorBrush(Color.Parse(hex))
+                    : AlertBrush(a.Level, Chrome.IsLight),
                 Detail = a.Detail,
                 FontSize = a.FontSize,
             });
@@ -1802,6 +1720,35 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _reminderData.Alerts.Clear();
         _reminderData.Alerts.AddRange(merged);
         NotifyReminderChanged();   // 条目增减会影响面板/第一行的可见性
+    }
+
+    /// <summary>当天是二十四节气时的提醒（颜色按节气的固定主题色）。</summary>
+    private IEnumerable<AlertInfo> BuildSolarTermAlert()
+    {
+        if (!_settings.ShowSolarTermReminder || _solarTermName is not { Length: > 0 } term) yield break;
+        yield return new AlertInfo
+        {
+            Title = $"今日{term}",
+            Detail = "二十四节气",
+            IconName = "Sprout",
+            ColorHex = SolarTermInfo.ColorHex(term, Chrome.IsLight),
+        };
+    }
+
+    /// <summary>明天最低温比今天低够阈值时的降温提醒。</summary>
+    private IEnumerable<AlertInfo> BuildCoolingAlert()
+    {
+        if (!_settings.ShowCoolingReminder) yield break;
+        if (_todayMin is not { } today || _tomorrowMin is not { } tomorrow) yield break;
+        var drop = today - tomorrow;
+        if (drop < _settings.CoolingAlertThreshold) yield break;
+        yield return new AlertInfo
+        {
+            Title = $"明日降温 {drop:0.#}℃",
+            Detail = $"明天最低 {tomorrow:0.#}℃（今天 {today:0.#}℃）",
+            IconName = "ThermometerSnowflake",
+            ColorHex = SolarTermInfo.CoolingColor(Chrome.IsLight),
+        };
     }
 
     /// <summary>预警等级 → 显示颜色（蓝/黄/橙/红，浅底上取压暗版）。等级缺失时用主题正文色。</summary>
@@ -1828,10 +1775,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ShowCountdownRow));
         OnPropertyChanged(nameof(ShowTextRow));
         OnPropertyChanged(nameof(ShowReminderPanel));
-        OnPropertyChanged(nameof(RainSubtitle));
-        OnPropertyChanged(nameof(HasRainSubtitle));
-        UpdateWeatherSubtitle();   // 天气码/温度变化后重算气温副标题
-        UpdateCountdownSubtitle(); // 倒计时剩余天数变化后重算冲刺副标题
         UpdateReminderMerge();   // 内容/开关变化后重算第一行合并
         OnPropertyChanged(nameof(ShowReminderPanel));
     }
@@ -1955,7 +1898,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             SetMainWindowVisible(false);
             ResumeFromMinimizePause();   // 最小化超过设定时间被暂停的话，这里恢复运行
             RefreshAll();
-            ShowAlgorithmChoiceIfNeeded();   // 之前没选过的话，从任何入口进大屏都补弹一次
             return;
         }
 
@@ -1988,57 +1930,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         IsWindowVisible = true;
         SetMainWindowVisible(false);
         BeginFeishuSession();   // 进入大屏时钟：发「进入」通知
-        ShowAlgorithmChoiceIfNeeded();
-    }
-
-    private bool _algorithmChoiceShown;
-
-    /// <summary>更新后第一次进入大屏时弹一次计数算法选择；之后可在设置页修改。</summary>
-    private void ShowAlgorithmChoiceIfNeeded()
-    {
-        if (_algorithmChoiceShown || _settings.AlgorithmChoicePrompted)
-        {
-            BackgroundDiagnostics.Write("algorithm-choice",
-                $"skip shown={_algorithmChoiceShown} prompted={_settings.AlgorithmChoicePrompted}");
-            return;
-        }
-        if (!AlgorithmChoiceReporter.IsCollectionOpen)
-        {
-            BackgroundDiagnostics.Write("algorithm-choice", "skip collection closed");
-            return;
-        }
-        if (_window is not { IsVisible: true } owner)
-        {
-            BackgroundDiagnostics.Write("algorithm-choice", $"skip window visible={_window?.IsVisible}");
-            return;
-        }
-
-        _algorithmChoiceShown = true;
-        Dispatcher.UIThread.Post(() =>
-        {
-            try
-            {
-                // 设置页的「致用户的一封信」也是 Topmost，先收掉，免得盖住选择窗口
-                CloseLetterWindows();
-                var dialog = new NoiseAlgorithmChoiceWindow(_settings) { Topmost = true };
-                _ = dialog.ShowDialog(owner);
-                BackgroundDiagnostics.Write("algorithm-choice", "dialog shown");
-            }
-            catch (Exception ex)
-            {
-                BackgroundDiagnostics.Write("algorithm-choice", "dialog failed", ex);
-                _algorithmChoiceShown = false;   // 下次进入大屏再试
-            }
-        }, DispatcherPriority.Normal);
-    }
-
-    private static void CloseLetterWindows()
-    {
-        if (Application.Current?.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
-        foreach (var window in desktop.Windows.OfType<LetterWindow>().ToList())
-        {
-            try { window.Close(); } catch { }
-        }
     }
 
     /// <summary>
@@ -2178,7 +2069,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         CancelMinimizePause();
         _pausedForMinimize = false;
         _window?.Hide();
-        _algorithmChoiceShown = false;   // 还没选过算法的话，下次进入大屏再弹
         StopUpdateTimer();
         StopAntiScreensaver();
         _decibelService.StopMonitoring();
@@ -2248,6 +2138,16 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         var date = now.ToString("yyyy年M月d日 dddd");
         if (CurrentTime != time) CurrentTime = time;
         if (CurrentDate != date) CurrentDate = date;
+
+        // 农历与节气按天变，每秒重算一次也只多几微秒
+        var lunar = LunarCalendarHelper.FormatFull(now);
+        if (LunarDateText != lunar) LunarDateText = lunar;
+        var term = LunarCalendarHelper.SolarTermOf(now);
+        if (_solarTermName != term)
+        {
+            _solarTermName = term;
+            UpdateAlertItems();
+        }
         // HH:mm:ss 定长 8 位：0,1 时；3,4 分；6,7 秒
         FlipH1 = time[0].ToString();
         FlipH2 = time[1].ToString();
@@ -2255,7 +2155,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         FlipM2 = time[4].ToString();
         FlipS1 = time[6].ToString();
         FlipS2 = time[7].ToString();
-        UpdateDateSubtitle();
     }
 
     private void RefreshAll()

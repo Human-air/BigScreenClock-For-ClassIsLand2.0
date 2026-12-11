@@ -19,6 +19,13 @@
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
             <Setter Property="Margin" Value="0,1,0,1"/>
         </Style>
+        <!-- 提示位（一封信）里的正文段落 -->
+        <Style Selector="TextBlock.promptBody">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="LineHeight" Value="19"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+        </Style>
         <Style Selector="TextBlock.noteHeading">
             <Setter Property="FontSize" Value="12.5"/>
             <Setter Property="FontWeight" Value="Bold"/>
@@ -84,38 +91,87 @@
                             <TextBlock Text="教室音量" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </CheckBox>
-                    <CheckBox IsChecked="{Binding ShowCourseInfo}" FontSize="14">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="icon" Text="{ci:LI BookOpen}" FontSize="13"/>
-                            <TextBlock Text="课程信息" FontSize="14" VerticalAlignment="Center"/>
+                    <!-- 课程信息：标题行即开关，箭头紧跟标题；展开内容用浅色底框包住；折叠状态跨重启记住 -->
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <CheckBox IsChecked="{Binding ShowCourseInfo}" FontSize="14">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock Classes="icon" Text="{ci:LI BookOpen}" FontSize="13"/>
+                                <TextBlock Text="课程信息" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Button Tag="course" Click="ToggleSection_Click" Cursor="Hand"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="10,4"
+                                VerticalAlignment="Center">
+                            <Panel>
+                                <TextBlock Classes="icon" Text="{ci:LI ChevronDown}" FontSize="18"
+                                           IsVisible="{Binding !IsCourseInfoSectionExpanded}"/>
+                                <TextBlock Classes="icon" Text="{ci:LI ChevronUp}" FontSize="18"
+                                           IsVisible="{Binding IsCourseInfoSectionExpanded}"/>
+                            </Panel>
+                        </Button>
+                    </StackPanel>
+                    <Border Margin="0,2,0,4" Padding="14,10" CornerRadius="6"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            IsVisible="{Binding IsCourseInfoSectionExpanded}">
+                        <StackPanel Spacing="4" IsEnabled="{Binding ShowCourseInfo}">
+                            <CheckBox FontSize="13"
+                                      IsChecked="{Binding CourseInfoBetweenClockAndMeter, Mode=TwoWay}"
+                                      Content="课程信息显示在时钟与音量条之间"/>
+                            <CheckBox FontSize="13" IsChecked="{Binding ShowBellTime}">
+                                <TextBlock Text="显示精确打铃时间" FontSize="13" VerticalAlignment="Center"/>
+                            </CheckBox>
                         </StackPanel>
-                    </CheckBox>
-                    <CheckBox Margin="20,2,0,0" FontSize="13"
-                              IsChecked="{Binding CourseInfoBetweenClockAndMeter, Mode=TwoWay}" IsVisible="{Binding ShowCourseInfo}"
-                              Content="课程信息显示在时钟与音量条之间"/>
-                    <!-- 课程信息子项：勾选「课程信息」后出现 -->
-                    <CheckBox Margin="20,2,0,0" FontSize="13"
-                              IsChecked="{Binding ShowBellTime}"
-                              IsVisible="{Binding ShowCourseInfo}">
-                        <TextBlock Text="显示精确打铃时间" FontSize="13" VerticalAlignment="Center"/>
-                    </CheckBox>
+                    </Border>
                     <CheckBox IsChecked="{Binding ShowNoisyCounter}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI ChartColumn}" FontSize="13"/>
                             <TextBlock Text="吵闹计数" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </CheckBox>
-                    <CheckBox IsChecked="{Binding ShowReminderPanel}" FontSize="14">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="icon" Text="{ci:LI Bell}" FontSize="13"/>
-                            <TextBlock Text="提醒显示" FontSize="14" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </CheckBox>
-                    <!-- 提醒子项：勾选「提醒显示」后出现 -->
-                    <StackPanel Spacing="6" Margin="20,2,0,0"
-                                IsVisible="{Binding ShowReminderPanel}">
+                    <!-- 日期显示与其它大类同字号同图标，不再用灰色小字 -->
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="icon" Text="{ci:LI CalendarDays}" FontSize="13" VerticalAlignment="Center"/>
+                        <TextBlock Text="日期显示" FontSize="14" VerticalAlignment="Center"/>
+                        <ComboBox SelectedIndex="{Binding DateDisplayModeIndex}" FontSize="13"
+                                  HorizontalAlignment="Left" MinWidth="130" Margin="6,0,0,0">
+                            <ComboBoxItem Content="只显示公历"/>
+                            <ComboBoxItem Content="只显示农历"/>
+                            <ComboBoxItem Content="公历 + 农历"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <!-- 提醒显示：标题行即开关，箭头紧跟标题；展开内容用浅色底框包住；折叠状态跨重启记住 -->
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <CheckBox IsChecked="{Binding ShowReminderPanel}" FontSize="14">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock Classes="icon" Text="{ci:LI Bell}" FontSize="13"/>
+                                <TextBlock Text="提醒显示" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Button Tag="reminder" Click="ToggleSection_Click" Cursor="Hand"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="10,4"
+                                VerticalAlignment="Center">
+                            <Panel>
+                                <TextBlock Classes="icon" Text="{ci:LI ChevronDown}" FontSize="18"
+                                           IsVisible="{Binding !IsReminderSectionExpanded}"/>
+                                <TextBlock Classes="icon" Text="{ci:LI ChevronUp}" FontSize="18"
+                                           IsVisible="{Binding IsReminderSectionExpanded}"/>
+                            </Panel>
+                        </Button>
+                    </StackPanel>
+                    <Border Margin="0,2,0,4" Padding="14,10" CornerRadius="6"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            IsVisible="{Binding IsReminderSectionExpanded}">
+                        <StackPanel Spacing="6" IsEnabled="{Binding ShowReminderPanel}">
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowSpacing="2"
-                              RowDefinitions="Auto,Auto,Auto,Auto">
+                              RowDefinitions="Auto,Auto,Auto,Auto,Auto">
                             <CheckBox Grid.Row="0" Grid.Column="0" IsChecked="{Binding ShowWeatherReminder}"
                                       FontSize="14">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -151,21 +207,14 @@
                                     <TextBlock Text="降雨提醒" FontSize="14" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </CheckBox>
-                            <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding ShowEmojiSubtitles}"
+                            <CheckBox Grid.Row="2" Grid.Column="1" IsChecked="{Binding ShowSolarTermReminder}"
                                       FontSize="14">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Classes="icon" Text="{ci:LI Smile}" FontSize="13"/>
-                                    <TextBlock Text="颜文字" FontSize="14" VerticalAlignment="Center"/>
+                                    <TextBlock Classes="icon" Text="{ci:LI Sprout}" FontSize="13"/>
+                                    <TextBlock Text="二十四节气" FontSize="14" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </CheckBox>
-                            <CheckBox Grid.Row="3" Grid.Column="0" IsChecked="{Binding ShowCameraReminder}"
-                                      FontSize="14">
-                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Classes="icon" Text="{ci:LI Webcam}" FontSize="13"/>
-                                    <TextBlock Text="摄像头占用" FontSize="14" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </CheckBox>
-                            <StackPanel Grid.Row="3" Grid.Column="1" Spacing="4">
+                            <StackPanel Grid.Row="4" Grid.Column="0" Spacing="4">
                                 <CheckBox IsChecked="{Binding ShowEarthquakeReminder}"
                                           IsEnabled="{Binding IsEarthquakePluginAvailable}"
                                           FontSize="14"
@@ -181,38 +230,81 @@
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                            Text="启用地震预警需先安装 ClassIsland 插件「地震预警」"/>
                             </StackPanel>
+                            <CheckBox Grid.Row="3" Grid.Column="0" IsChecked="{Binding ShowCoolingReminder}"
+                                      FontSize="14">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Classes="icon" Text="{ci:LI ThermometerSnowflake}" FontSize="13"/>
+                                    <TextBlock Text="降温提醒" FontSize="14" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                        VerticalAlignment="Center">
+                                <TextBlock Text="降温阈值" FontSize="13" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <Slider Minimum="1" Maximum="15" TickFrequency="1" Width="90"
+                                        Value="{Binding CoolingAlertThreshold}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding CoolingAlertThresholdText}" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="44"
+                                           TextAlignment="Center" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Grid>
 
-                        <!-- 摄像头占用子项：勾选「摄像头占用」后出现 -->
-                        <StackPanel Spacing="6" Margin="0,4,0,0" IsVisible="{Binding ShowCameraReminder}">
+                        <!-- 摄像头占用：开关与设备设置放在一起，箭头紧跟标题；展开内容用浅色底框包住 -->
+                        <StackPanel Orientation="Horizontal" Spacing="2" Margin="0,4,0,0">
+                            <CheckBox IsChecked="{Binding ShowCameraReminder}" FontSize="14">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <TextBlock Classes="icon" Text="{ci:LI Webcam}" FontSize="13"/>
+                                    <TextBlock Text="摄像头占用" FontSize="14" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </CheckBox>
+                            <Button Tag="camera" Click="ToggleSection_Click" Cursor="Hand"
+                                    Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="10,4"
+                                    VerticalAlignment="Center">
+                                <Panel>
+                                    <TextBlock Classes="icon" Text="{ci:LI ChevronDown}" FontSize="18"
+                                               IsVisible="{Binding !IsCameraSectionExpanded}"/>
+                                    <TextBlock Classes="icon" Text="{ci:LI ChevronUp}" FontSize="18"
+                                               IsVisible="{Binding IsCameraSectionExpanded}"/>
+                                </Panel>
+                            </Button>
+                        </StackPanel>
+                        <Border Margin="0,2,0,0" Padding="14,10" CornerRadius="6"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                IsVisible="{Binding IsCameraSectionExpanded}">
+                            <StackPanel Spacing="6" IsEnabled="{Binding ShowCameraReminder}">
                             <TextBlock Text="首次使用默认提醒所有摄像头。在这里取消设备勾选可关闭对应的提醒。" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             <ItemsControl ItemsSource="{Binding CameraDevices}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <CheckBox IsChecked="{Binding IsSelected}" FontSize="14"
-                                                  Content="{Binding Name}"
-                                                  ToolTip.Tip="{Binding PathTip}"/>
+                                                  Content="{Binding Name}"/>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <Button Content="刷新设备列表" Click="RefreshCameras_Click"
                                     FontSize="13" HorizontalAlignment="Left"/>
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                <TextBlock Grid.Column="0" Text="摄像头提醒字号" VerticalAlignment="Center"
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+                                <TextBlock Text="摄像头提醒字号" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                                <Slider x:Name="CameraAlertFontSlider" Grid.Column="1"
+                                <Slider x:Name="CameraAlertFontSlider"
                                         Value="{Binding CameraAlertFontSize}" Minimum="15" Maximum="19"
-                                        TickFrequency="1" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Column="2" Text="{Binding CameraAlertFontSizeText}" FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
+                                        TickFrequency="1" Width="90" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding CameraAlertFontSizeText}" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="44"
                                            TextAlignment="Center" VerticalAlignment="Center"/>
-                            </Grid>
+                            </StackPanel>
                             <TextBlock Text="{Binding CameraHint}" FontSize="11" TextWrapping="Wrap"
                                        IsVisible="{Binding HasCameraHint}"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                        </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
+                    </Border>
                     <!-- 托盘菜单入口开关 -->
                     <CheckBox IsChecked="{Binding ShowTrayMenuEntry}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -532,6 +624,12 @@
                             <ComboBoxItem Content="右半屏"/>
                         </ComboBox>
                     </Grid>
+                    <CheckBox IsChecked="{Binding HalfScreenQuickToggle}" FontSize="14">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <TextBlock Classes="icon" Text="{ci:LI Hand}" FontSize="13"/>
+                            <TextBlock Text="点屏幕快速切换半屏（连点七下）" FontSize="14" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </CheckBox>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
                           IsVisible="{Binding IsHalfScreen}">
                         <TextBlock Grid.Column="0" Text="可见宽度" VerticalAlignment="Center"
@@ -677,11 +775,17 @@
                         <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     </StackPanel>
-                    <CheckBox IsChecked="{Binding FlipClockEnabled}" FontSize="14"
-                              ToolTip.Tip="每位数字一张带中缝的卡片，变化时翻牌过渡；关闭后回到单行纯文字时钟">
+                    <CheckBox IsChecked="{Binding FlipClockEnabled}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI Clock}" FontSize="13"/>
                             <TextBlock Text="翻页时钟" FontSize="14" VerticalAlignment="Center"/>
+                            <TextBlock Text="#14" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
+                                       TextDecorations="Underline"
+                                       Tag="https://github.com/Human-air/BigScreenClock-For-ClassIsLand2.0/pull/14"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                       PointerPressed="PrBadge_PointerPressed"/>
+                            <TextBlock Text="· by a13zhy" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                         </StackPanel>
                     </CheckBox>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
@@ -841,6 +945,13 @@
                                 <TextBlock Text="飞书推送" FontSize="17" FontWeight="Bold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                            VerticalAlignment="Center"/>
+                                <TextBlock Text="#4" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
+                                           TextDecorations="Underline"
+                                           Tag="https://github.com/Human-air/BigScreenClock-For-ClassIsLand2.0/pull/4"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                                           PointerPressed="PrBadge_PointerPressed"/>
+                                <TextBlock Text="· by Qute15" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
                             <TextBlock Grid.Column="1" Text="{Binding FeishuExpanderGlyph}" FontSize="14"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -943,7 +1054,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI ScrollText}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="记录规则" FontSize="17" FontWeight="Bold"
+                        <TextBlock Text="{Binding RecordRulesHeader}" FontSize="17" FontWeight="Bold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
@@ -971,7 +1082,7 @@
              预览不是照着重画的小样，而是把大屏那面墙（ClockSurface）本身等比缩进这个框里：
              布局、字号、颜色、时钟与音量条的位置都出自同一份 XAML，不可能和大屏对不上。
              尺寸按大屏那块屏幕的长宽比算，所以各种比例下看到的都是真实观感。 -->
-        <Grid x:Name="PreviewPanel" Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8" Margin="4,8,0,0">
+        <Grid x:Name="PreviewPanel" Grid.Column="1" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8" Margin="4,8,0,0">
             <TextBlock Grid.Row="0" Text="预览" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
             <Border Grid.Row="1" Background="{Binding BackgroundColorBrush}" CornerRadius="12" ClipToBounds="True">
                 <Viewbox Stretch="Uniform">
@@ -997,7 +1108,7 @@
                  内容和 GitHub Releases 上每版的更新说明一致，但**不联网**：打包时由
                  tools/generate_release_notes.py 抓成 Assets/release-notes.json 内嵌进程序集。
                  最新的一版默认展开，其余收起来——一栏 360 宽，全展开是十几屏。 -->
-            <Border Grid.Row="3" IsVisible="{Binding HasReleaseNotes}" MinHeight="120"
+            <Border Grid.Row="4" IsVisible="{Binding ShowReleaseNotesPanel}" MinHeight="120"
                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="4" Padding="12,10">
@@ -1069,6 +1180,111 @@
                             </Expander>
                         </StackPanel>
                     </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- ===== 右栏提示位 =====
+                 一封信 / 选计数算法 / V3 满 30 天的满意度，三选一占这一行；
+                 更新说明在下一行，两者不会叠在一起。 -->
+            <Border Grid.Row="3" IsVisible="{Binding ShowPromptPanel}" MinHeight="120"
+                    VerticalAlignment="Top"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="4" Padding="12,10">
+                <Grid>
+                    <!-- 一、致所有用户的一封信 -->
+                    <StackPanel Spacing="8" IsVisible="{Binding ShowLetterPrompt}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="{ci:LI Mail}" FontSize="15"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="致所有用户的一封信" FontSize="15" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ScrollViewer MaxHeight="200" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="promptBody">大家好，我是大屏时钟插件的作者 sokumei。</TextBlock>
+                                <TextBlock Classes="promptBody">自大屏时钟插件上架 ClassIsland 2.0 插件市场至今，已经过去了两个月，下载量达到了 5.3K。我是第一次做插件开发并上架，这对我来说是非常鼓舞人心的数字，谢谢大家的支持！</TextBlock>
+                                <TextBlock Classes="promptBody">这两个月我陆续更新了十个版本，修复并新增了不少功能：9 月 12 日的 1.1.1.2 把界面里的 emoji 统一换成了 ClassIsland 自带的 Lucide 图标；10 月 1 日的 1.1.1.5 加入了明亮 / 黑暗主题；10 月 10 日的 1.1.1.8 加入了自定义背景图与液态玻璃底。</TextBlock>
+                                <TextBlock Classes="promptBody">得益于 AI 的帮助，这两个月几乎保持着一周一版的节奏，其中大部分 Bug 都是我在班级电脑上使用时发现的。</TextBlock>
+                                <TextBlock Classes="promptBody">大屏时钟已经走到了开发的终点：能发现的问题基本都已解决，功能也趋于完善，继续堆叠新功能只会让它变得臃肿。</TextBlock>
+                                <TextBlock Classes="promptBody">因此从 1.2.0.0 起不再添加新功能，今后只围绕现有功能做修复更新；当不再有人反馈问题时，这个项目也会停止更新。考虑到学业，后续更新速度也会放缓。</TextBlock>
+                                <TextBlock Classes="promptBody">如遇到 Bug，欢迎在 GitHub 仓库提交 issue，或在演示视频评论区留言。</TextBlock>
+                                <TextBlock Classes="promptBody" FontWeight="Bold">再次感谢大家！</TextBlock>
+                                <StackPanel Margin="0,2,0,0" HorizontalAlignment="Right">
+                                    <TextBlock Text="sokumei" FontSize="12" HorizontalAlignment="Right"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock Text="2026/10/31" FontSize="11" HorizontalAlignment="Right"
+                                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <Grid ColumnDefinitions="*,Auto">
+                            <CheckBox IsChecked="{Binding LetterDontShowAgain}" Content="不再显示" FontSize="12"
+                                      VerticalAlignment="Center" Cursor="Hand"
+                                      Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <Button Grid.Column="1" Content="我知道了" Click="LetterDismiss_Click"
+                                    Padding="16,5" CornerRadius="6"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- 二、更新后选计数算法 -->
+                    <StackPanel Spacing="8" IsVisible="{Binding ShowAlgorithmPrompt}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="{ci:LI Gauge}" FontSize="15"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="计数算法选择" FontSize="15" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="更新后可以选择吵闹计数的归属方式，之后可在设置页修改。"
+                                   FontSize="12" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <RadioButton GroupName="AlgorithmPromptChoice" FontSize="13"
+                                     IsChecked="{Binding AlgorithmChoiceIsV3}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="新算法（V3）" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Text="连续吵闹满设定时长，或最近 10 秒内累计吵闹满设定时长，即记为本段吵闹；锁定后不因后面变安静而降级。"
+                                           FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton GroupName="AlgorithmPromptChoice" FontSize="13"
+                                     IsChecked="{Binding AlgorithmChoiceIsV2}">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="原算法（V2）" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Text="按整段吵闹时间占比判断：吵闹占一半及以上记为吵闹；长时间的一般会稀释前面的吵闹。"
+                                           FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <CheckBox IsChecked="{Binding AlgorithmShareChecked}" FontSize="12"
+                                  Content="上传我的选择，帮助开发者了解新算法是否被认可"/>
+                        <TextBlock Text="仅上传所选项和插件版本，不上传课程、音量和设备信息。数据收集至 2027 年 3 月 22 日。"
+                                   FontSize="11" TextWrapping="Wrap" Margin="24,0,0,0"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                        <Button Content="确定" HorizontalAlignment="Right" Click="AlgorithmConfirm_Click"
+                                Padding="18,6" CornerRadius="6"/>
+                    </StackPanel>
+
+                    <!-- 三、V3 用满 30 天后的满意度 -->
+                    <StackPanel Spacing="10" IsVisible="{Binding ShowSatisfactionPrompt}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Classes="icon" Text="{ci:LI MessageSquare}" FontSize="15"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="使用感受" FontSize="15" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="新算法已经使用满 30 天，你觉得效果怎么样？"
+                                   FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="满意" Click="SatisfactionGood_Click" Padding="18,6" CornerRadius="6"/>
+                            <Button Content="不满意" Click="SatisfactionBad_Click" Padding="18,6" CornerRadius="6"/>
+                        </StackPanel>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>

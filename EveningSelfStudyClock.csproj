@@ -31,6 +31,8 @@
             <ExcludeAssets>runtime; native</ExcludeAssets>
         </PackageReference>
         <PackageReference Include="NAudio" Version="2.2.1" />
+        <!-- 农历与二十四节气（lunar-csharp，MIT）：自己算节气容易错一天，用成熟库 -->
+        <PackageReference Include="lunar-csharp" Version="1.7.0" />
         <!-- 摄像头占用检测的 Windows API 声明（PrivateAssets：只在编译期生成代码，不进 cipx） -->
         <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.106" PrivateAssets="all" />
         <!-- 与 ClassIsland 主程序同版本(11.3.17)；运行时主程序已加载该 DLL，故排除 runtime 避免重复打包 -->
@@ -98,7 +100,9 @@
         </Task>
     </UsingTask>
 
-    <Target Name="StampManifestVersion" BeforeTargets="CreateCipx">
+    <!-- SkipDevBuildStamp=true 时只编译不盖号（测试工程引用本工程、或纯编译检查时用），
+         避免这些构建吃掉五位开发号：号只跟真正的迭代出包一一对应。 -->
+    <Target Name="StampManifestVersion" BeforeTargets="CreateCipx" Condition="'$(SkipDevBuildStamp)' != 'true'">
         <!-- 属性只在 Condition 里求值，任务参数拿到的是纯文本，所以先算好再传 -->
         <PropertyGroup>
             <_IsReleaseBuild>false</_IsReleaseBuild>

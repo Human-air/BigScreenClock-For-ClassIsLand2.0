@@ -78,6 +78,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         OnPropertyChanged(nameof(HasReleaseNotes));
         OnPropertyChanged(nameof(HasPastReleases));
         OnPropertyChanged(nameof(PastReleasesHeader));
+        OnPropertyChanged(nameof(ShowReleaseNotesPanel));
+        OnPropertyChanged(nameof(ShowSatisfactionPrompt));
     }
 
     /// <summary>「在 GitHub 查看」：用系统默认浏览器打开该版本的发布页。</summary>
@@ -139,7 +141,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             if (!Embedded)
             {
                 // 先弹「致用户的一封信」，关掉后再弹算法选择；信已「不再显示」就直接弹算法
-                ShowLetterAndAlgorithm();
+                // 提示位（信 / 选算法 / 满意度）由绑定控制，不需要在这里弹模态窗
                 PastReleasesExpander.IsExpanded = false;   // 每次打开都从一个默认折叠的状态开始
                 _ = RefreshReleaseNotesAsync();
             }
@@ -171,11 +173,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         ActualThemeVariantChanged += (_, _) => ApplyThemeFromSettings();
     }
 
-    /// <summary>
-    /// 打开设置页时弹「致所有用户的一封信」：每次启动 CI 只弹一次；
-    /// 勾了「不再显示」就再也不弹（见 <see cref="LetterWindow"/>）。
-    /// 延到版面排完之后再弹，免得页面切过来时和弹窗抢焦点。
-    /// </summary>
     /// <summary>嵌入大屏时把右栏整列收掉：预览框、更新说明在这里没意义，也省一次布局。</summary>
     private void ApplyEmbeddedLayout()
     {
@@ -185,76 +182,97 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         PreviewPanel.Children.Clear();
     }
 
-    /// <summary>打开设置页时，如果用户还没选过计数算法，也在设置页里弹一次。</summary>
-    private bool TryShowAlgorithmChoice()
-    {
-        if (Plugin.Settings is not { } settings) return false;
-        if (settings.AlgorithmChoicePrompted) return false;
-        if (!AlgorithmChoiceReporter.IsCollectionOpen) return false;
-        if (TopLevel.GetTopLevel(this) is not Window owner) return false;
+    /// <summary>
+    /// 右栏提示位：一封信、选计数算法、V3 满 30 天的满意度三选一，谁先来谁占，
+    /// 更新说明永远在它下面单独一行，不会被盖住。
+    /// </summary>
+    public bool ShowLetterPrompt => !Embedded && !_settings.LetterDismissed;
 
-        Dispatcher.UIThread.Post(() =>
-        {
-            try
-            {
-                _ = new NoiseAlgorithmChoiceWindow(settings) { Topmost = true }.ShowDialog(owner);
-            }
-            catch
-            {
-                // 设置页还没准备好就下次再弹
-            }
-        }, DispatcherPriority.Background);
-        return true;
+    public bool ShowAlgorithmPrompt =>
+        !Embedded
+        && !ShowLetterPrompt
+        && !_settings.AlgorithmChoicePrompted
+        && AlgorithmChoiceReporter.IsCollectionOpen;
+
+    /// <summary>只有开了「上传我的选择」才问满意度：没开就没有可反馈的去处。</summary>
+    public bool ShowSatisfactionPrompt =>
+        !Embedded
+        && !ShowLetterPrompt
+        && !ShowAlgorithmPrompt
+        && _settings.ShareAlgorithmChoice
+        && SatisfactionPrompt.ShouldShow(_settings, DateTimeOffset.UtcNow);
+
+    public bool ShowPromptPanel => ShowLetterPrompt || ShowAlgorithmPrompt || ShowSatisfactionPrompt;
+
+    /// <summary>更新说明：提示位在上面单独一行，这里始终显示（有内容的话）。</summary>
+    public bool ShowReleaseNotesPanel => HasReleaseNotes;
+
+    /// <summary>「不再显示这封信」：勾了再关，以后就不再占这个位置。</summary>
+    public bool LetterDontShowAgain { get; set; }
+
+    /// <summary>选算法卡片上的两个单选。</summary>
+    public bool AlgorithmChoiceIsV3
+    {
+        get => _settings.NoiseAlgorithmVersion != 2;
+        set { if (value) SetAlgorithmChoice(3); }
     }
 
-    /// <summary>先弹信，关掉后再弹算法选择；信已勾「不再显示」就直接弹算法。</summary>
-    private void ShowLetterAndAlgorithm()
+    public bool AlgorithmChoiceIsV2
     {
-        if (!LetterWindow.ShouldShow())
-        {
-            TryShowAlgorithmChoice();
-            return;
-        }
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-        {
-            TryShowAlgorithmChoice();
-            return;
-        }
-
-        LetterWindow.MarkShown();
-        Dispatcher.UIThread.Post(() =>
-        {
-            try
-            {
-                var letter = new LetterWindow();
-                letter.Closed += (_, _) =>
-                    Dispatcher.UIThread.Post(() => TryShowAlgorithmChoice(), DispatcherPriority.Background);
-                letter.Show(owner);
-            }
-            catch
-            {
-                TryShowAlgorithmChoice();
-            }
-        });
+        get => _settings.NoiseAlgorithmVersion == 2;
+        set { if (value) SetAlgorithmChoice(2); }
     }
 
-    private void ShowLetterIfNeeded()
+    public bool AlgorithmShareChecked
     {
-        if (!LetterWindow.ShouldShow()) return;
-        if (TopLevel.GetTopLevel(this) is not Window owner) return;
-
-        LetterWindow.MarkShown();
-        Dispatcher.UIThread.Post(() =>
+        get => _settings.ShareAlgorithmChoice;
+        set
         {
-            try
-            {
-                new LetterWindow().Show(owner);
-            }
-            catch
-            {
-                // 弹窗起不来不该把设置页拖下水
-            }
-        }, DispatcherPriority.Background);
+            if (_settings.ShareAlgorithmChoice == value) return;
+            _settings.ShareAlgorithmChoice = value;
+            OnPropertyChanged(nameof(AlgorithmShareChecked));
+            NotifyPromptPanel();
+        }
+    }
+
+    private void SetAlgorithmChoice(int version)
+    {
+        if (_settings.NoiseAlgorithmVersion == version) return;
+        _settings.NoiseAlgorithmVersion = version;
+        if (version == 3 && string.IsNullOrEmpty(_settings.V3ChosenAtUtc))
+            _settings.V3ChosenAtUtc = DateTimeOffset.UtcNow.ToString("O");
+        else if (version == 2)
+            _settings.V3ChosenAtUtc = "";
+        OnPropertyChanged(nameof(AlgorithmChoiceIsV3));
+        OnPropertyChanged(nameof(AlgorithmChoiceIsV2));
+        OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
+        OnPropertyChanged(nameof(NoiseAlgorithmDescription));
+        OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
+        OnPropertyChanged(nameof(NoisyPromotionRuleText));
+    }
+
+    private void LetterDismiss_Click(object? sender, RoutedEventArgs e)
+    {
+        if (LetterDontShowAgain) _settings.LetterDismissed = true;
+        Plugin.SaveSettings();
+        NotifyPromptPanel();
+    }
+
+    private void AlgorithmConfirm_Click(object? sender, RoutedEventArgs e)
+    {
+        _settings.AlgorithmChoicePrompted = true;
+        Plugin.SaveSettings();
+        AlgorithmChoiceReporter.TrySend(_settings);
+        NotifyPromptPanel();
+    }
+
+    private void NotifyPromptPanel()
+    {
+        OnPropertyChanged(nameof(ShowLetterPrompt));
+        OnPropertyChanged(nameof(ShowAlgorithmPrompt));
+        OnPropertyChanged(nameof(ShowSatisfactionPrompt));
+        OnPropertyChanged(nameof(ShowPromptPanel));
+        OnPropertyChanged(nameof(ShowReleaseNotesPanel));
     }
 
     /// <summary>
@@ -471,6 +489,18 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     /// <summary>选了半屏才露出「可见宽度」那根滑块、并把背景填充方式锁成铺满。</summary>
     public bool IsHalfScreen => _settings.DisplayRegion != 0;
+
+    /// <summary>大屏上连点黑屏区（七下）快速切换全屏/半屏。</summary>
+    public bool HalfScreenQuickToggle
+    {
+        get => _settings.HalfScreenQuickToggle;
+        set
+        {
+            if (_settings.HalfScreenQuickToggle == value) return;
+            _settings.HalfScreenQuickToggle = value;
+            OnPropertyChanged(nameof(HalfScreenQuickToggle));
+        }
+    }
 
     /// <summary>全屏时才允许改背景填充方式（半屏固定铺满整屏）。</summary>
     public bool IsFullScreen => _settings.DisplayRegion == 0;
@@ -1457,6 +1487,24 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     }
     public string NoisySustainSecondsText => $"{_settings.NoisySustainSeconds:0.#} 秒";
 
+    /// <summary>「记录规则」标题带上当前算法，例如「记录规则（V3）」。</summary>
+    public string RecordRulesHeader => _settings.NoiseAlgorithmVersion == 2 ? "记录规则（V2）" : "记录规则（V3）";
+
+    /// <summary>标题旁的 PR 徽标（#14 · by xxx）点击后用浏览器打开对应 PR。</summary>
+    private void PrBadge_PointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        if (sender is not Control { Tag: string url } || url.Length == 0) return;
+        e.Handled = true;   // 让哥嵌套在外层 Button 里时不会连带触发展开/收起
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch
+        {
+            // 打不开浏览器不影响设置页
+        }
+    }
+
     public int NoiseAlgorithmVersionIndex
     {
         get => _settings.NoiseAlgorithmVersion == 2 ? 0 : 1;
@@ -1465,9 +1513,17 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             var version = value == 0 ? 2 : 3;
             if (_settings.NoiseAlgorithmVersion == version) return;
             _settings.NoiseAlgorithmVersion = version;
+            // 切到 V3 记下时间（满 30 天问满意度）；切回 V2 清掉，下次再选重新计时
+            if (version == 3 && string.IsNullOrEmpty(_settings.V3ChosenAtUtc))
+                _settings.V3ChosenAtUtc = DateTimeOffset.UtcNow.ToString("O");
+            else if (version == 2)
+                _settings.V3ChosenAtUtc = "";
             OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
             OnPropertyChanged(nameof(NoiseAlgorithmDescription));
             OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
+            OnPropertyChanged(nameof(RecordRulesHeader));
+            OnPropertyChanged(nameof(ShowSatisfactionPrompt));
+            OnPropertyChanged(nameof(ShowReleaseNotesPanel));
         }
     }
 
@@ -1483,6 +1539,17 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             OnPropertyChanged(nameof(ShareAlgorithmChoice));
             if (value) AlgorithmChoiceReporter.TrySend(_settings);   // 勾选后先上传一次
         }
+    }
+
+    private void SatisfactionGood_Click(object? sender, RoutedEventArgs e) => AnswerSatisfaction(1);
+    private void SatisfactionBad_Click(object? sender, RoutedEventArgs e) => AnswerSatisfaction(0);
+
+    private void AnswerSatisfaction(int value)
+    {
+        _settings.Satisfaction = value;
+        Plugin.SaveSettings();
+        AlgorithmChoiceReporter.TrySend(_settings);
+        NotifyPromptPanel();
     }
 
     public string NoiseAlgorithmDescription => _settings.NoiseAlgorithmVersion == 2
@@ -1665,7 +1732,44 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public bool ShowCourseInfo
     {
         get => _settings.ShowCourseInfo;
-        set { _settings.ShowCourseInfo = value; OnPropertyChanged(nameof(ShowCourseInfo)); }
+        set
+        {
+            if (_settings.ShowCourseInfo == value) return;
+            _settings.ShowCourseInfo = value;
+            OnPropertyChanged(nameof(ShowCourseInfo));
+            OnPropertyChanged(nameof(CanAdjustCourseInfoPosition));
+            if (value) IsCourseInfoSectionExpanded = true;   // 打开就把这一组展开
+        }
+    }
+
+    /// <summary>「课程信息」子项那一组是否展开（状态存设置，重启后记住）。</summary>
+    public bool IsCourseInfoSectionExpanded
+    {
+        get => _settings.CourseInfoSectionExpanded;
+        set
+        {
+            if (_settings.CourseInfoSectionExpanded == value) return;
+            _settings.CourseInfoSectionExpanded = value;
+            OnPropertyChanged(nameof(IsCourseInfoSectionExpanded));
+        }
+    }
+
+    /// <summary>显示开关栏里的折叠箭头：按 Tag 切换对应分组的展开状态。</summary>
+    private void ToggleSection_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string section }) return;
+        switch (section)
+        {
+            case "course":
+                IsCourseInfoSectionExpanded = !IsCourseInfoSectionExpanded;
+                break;
+            case "reminder":
+                IsReminderSectionExpanded = !IsReminderSectionExpanded;
+                break;
+            case "camera":
+                IsCameraSectionExpanded = !IsCameraSectionExpanded;
+                break;
+        }
     }
 
     public bool ShowBellTime
@@ -1684,7 +1788,25 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public bool ShowReminderPanel
     {
         get => _settings.ShowReminderPanel;
-        set { _settings.ShowReminderPanel = value; OnPropertyChanged(nameof(ShowReminderPanel)); }
+        set
+        {
+            if (_settings.ShowReminderPanel == value) return;
+            _settings.ShowReminderPanel = value;
+            OnPropertyChanged(nameof(ShowReminderPanel));
+            if (value) IsReminderSectionExpanded = true;   // 打开就把这一组展开
+        }
+    }
+
+    /// <summary>「提醒显示」子项那一组是否展开（状态存设置，重启后记住）。</summary>
+    public bool IsReminderSectionExpanded
+    {
+        get => _settings.ReminderSectionExpanded;
+        set
+        {
+            if (_settings.ReminderSectionExpanded == value) return;
+            _settings.ReminderSectionExpanded = value;
+            OnPropertyChanged(nameof(IsReminderSectionExpanded));
+        }
     }
 
     public bool ShowWeatherReminder
@@ -1717,6 +1839,43 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         set { _settings.ShowRainReminder = value; OnPropertyChanged(nameof(ShowRainReminder)); }
     }
 
+    public bool ShowSolarTermReminder
+    {
+        get => _settings.ShowSolarTermReminder;
+        set { _settings.ShowSolarTermReminder = value; OnPropertyChanged(nameof(ShowSolarTermReminder)); }
+    }
+
+    public bool ShowCoolingReminder
+    {
+        get => _settings.ShowCoolingReminder;
+        set { _settings.ShowCoolingReminder = value; OnPropertyChanged(nameof(ShowCoolingReminder)); }
+    }
+
+    public double CoolingAlertThreshold
+    {
+        get => _settings.CoolingAlertThreshold;
+        set
+        {
+            if (Math.Abs(_settings.CoolingAlertThreshold - value) < 0.01) return;
+            _settings.CoolingAlertThreshold = value;
+            OnPropertyChanged(nameof(CoolingAlertThreshold));
+            OnPropertyChanged(nameof(CoolingAlertThresholdText));
+        }
+    }
+
+    public string CoolingAlertThresholdText => $"{_settings.CoolingAlertThreshold:0}℃";
+
+    public int DateDisplayModeIndex
+    {
+        get => _settings.DateDisplayMode;
+        set
+        {
+            if (_settings.DateDisplayMode == value) return;
+            _settings.DateDisplayMode = value;
+            OnPropertyChanged(nameof(DateDisplayModeIndex));
+        }
+    }
+
     public bool ShowCameraReminder
     {
         get => _settings.ShowCameraReminder;
@@ -1726,6 +1885,19 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             _settings.ShowCameraReminder = value;
             OnPropertyChanged(nameof(ShowCameraReminder));
             if (value && IsLoaded && CameraDevices.Count == 0) _ = LoadCameraDevicesAsync();
+            if (value) IsCameraSectionExpanded = true;   // 打开就把设备设置展开
+        }
+    }
+
+    /// <summary>「摄像头占用」下面的设备设置是否展开（状态存设置）。</summary>
+    public bool IsCameraSectionExpanded
+    {
+        get => _settings.CameraSectionExpanded;
+        set
+        {
+            if (_settings.CameraSectionExpanded == value) return;
+            _settings.CameraSectionExpanded = value;
+            OnPropertyChanged(nameof(IsCameraSectionExpanded));
         }
     }
 
@@ -1776,11 +1948,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         }
     }
 
-    public bool ShowEmojiSubtitles
-    {
-        get => _settings.ShowEmojiSubtitles;
-        set { _settings.ShowEmojiSubtitles = value; OnPropertyChanged(nameof(ShowEmojiSubtitles)); }
-    }
 
     /// <summary>是否在 CI 托盘右键菜单显示「进入大屏时钟」入口。</summary>
     public bool ShowTrayMenuEntry

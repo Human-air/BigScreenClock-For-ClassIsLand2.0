@@ -55,44 +55,38 @@
                   ColumnDefinitions="Auto,*,Auto">
                 <!-- Spacing 与 VM 里 UpdateReminderMerge 的 spacing 常量必须一致：
                      玻璃底比文字左右各多占 12，间距不够的话相邻两块玻璃会贴在一起连成一条 -->
-                <StackPanel x:Name="HeaderLeft" Grid.Column="0" Orientation="Horizontal" Spacing="36" VerticalAlignment="Center">
+                <StackPanel x:Name="HeaderLeft" Grid.Column="0" Orientation="Horizontal" Spacing="28" VerticalAlignment="Center">
                     <!-- 天气块（含正下方颜文字）：当前天气是雨雪时整块转成降水色（默认蓝） -->
                     <StackPanel x:Name="WeatherBlock" Spacing="2" IsVisible="{Binding ShowWeatherInFirstRow}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="{Binding WeatherIcon}" FontSize="20" VerticalAlignment="Center"
                                        Foreground="{Binding WeatherBrush}"/>
-                            <TextBlock Text="{Binding WeatherText}" FontSize="19" FontWeight="Bold"
+                            <TextBlock Text="{Binding WeatherText}" FontSize="18" FontWeight="Bold"
                                        Foreground="{Binding WeatherBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding WeatherSubtitle}" FontSize="11" Foreground="{Binding Chrome.TextSecondary}"
-                                   IsVisible="{Binding HasWeatherSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     <!-- 降雨块（并入第一行时；含正下方颜文字）：用降水色 -->
                     <StackPanel x:Name="RainBlock" Spacing="2" IsVisible="{Binding ShowRainMergedInFirstRow}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="{ci:LI CloudRain}" FontSize="20" VerticalAlignment="Center"
                                        Foreground="{Binding RainColorBrush}"/>
-                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="19" FontWeight="Bold"
+                            <TextBlock Text="{Binding RainReminderTitle}" FontSize="18" FontWeight="Bold"
                                        Foreground="{Binding RainColorBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding RainSubtitle}" FontSize="11" Foreground="{Binding Chrome.TextSecondary}"
-                                   IsVisible="{Binding HasRainSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     <!-- 倒计时块（并入第一行时；无天气时作主位；含正下方颜文字） -->
                     <StackPanel x:Name="CountdownBlock" Spacing="2" IsVisible="{Binding ShowCountdownMergedInFirstRow}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="{ci:LI Timer}" FontSize="20" VerticalAlignment="Center"
                                        Foreground="{Binding Chrome.TextPrimary}"/>
-                            <TextBlock Text="{Binding CountdownText}" FontSize="19" FontWeight="Bold"
+                            <TextBlock Text="{Binding CountdownText}" FontSize="18" FontWeight="Bold"
                                        Foreground="{Binding Chrome.Countdown}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                         </StackPanel>
-                        <TextBlock Text="{Binding CountdownSubtitle}" FontSize="11" Foreground="{Binding Chrome.TextSecondary}"
-                                   IsVisible="{Binding HasCountdownSubtitle}" Margin="2,0,0,0"/>
                     </StackPanel>
                     <!-- 文本块（并入第一行时；无天气且无倒计时时作主位） -->
                     <StackPanel x:Name="ReminderTextBlock" Orientation="Horizontal" Spacing="6" IsVisible="{Binding ShowTextMergedInFirstRow}">
                         <!-- 颜色 / 字号跟着 CI 主界面上的文本组件走（没自定义颜色时用主题正文色） -->
-                        <TextBlock Text="{Binding ReminderText}" FontSize="{Binding ReminderTextFontSize}" FontWeight="Bold"
+                        <TextBlock Text="{Binding ReminderText}" FontSize="{Binding ReminderTextFontSize}" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxWidth="420"
                                    Foreground="{Binding ReminderTextBrush}" VerticalAlignment="Center" TextWrapping="NoWrap"/>
                     </StackPanel>
                 </StackPanel>
@@ -106,9 +100,11 @@
                 </ScrollViewer>
                 <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock Text="{Binding CurrentDate}" FontSize="22" Foreground="{Binding Chrome.TextMuted}"
-                               HorizontalAlignment="Right" PointerPressed="DateText_PointerPressed"/>
-                    <TextBlock Text="{Binding DateSubtitle}" FontSize="11" Foreground="{Binding Chrome.TextSecondary}"
-                               HorizontalAlignment="Right" IsVisible="{Binding HasDateSubtitle}"/>
+                               HorizontalAlignment="Right" IsVisible="{Binding ShowGregorianDate}"
+                               PointerPressed="DateText_PointerPressed"/>
+                    <!-- 农历行：只有显示模式包含农历时出现，永远在公历下面 -->
+                    <TextBlock Text="{Binding LunarDateText}" FontSize="18" Foreground="{Binding Chrome.TextMuted}"
+                               HorizontalAlignment="Right" IsVisible="{Binding ShowLunarDate}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Grid>
 
@@ -443,6 +439,7 @@
                     <MultiBinding Converter="{x:Static converters:BoolConverters.Or}">
                         <Binding Path="ShowReminderPanel"/>
                         <Binding ElementName="GlassFallbackNotice" Path="IsVisible"/>
+                        <Binding ElementName="FrameDropNotice" Path="IsVisible"/>
                     </MultiBinding>
                 </Border.IsVisible>
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
@@ -455,6 +452,17 @@
                                     Foreground="{Binding Chrome.ButtonForeground}" Background="{Binding Chrome.ButtonBackground}"
                                     BorderThickness="0" Padding="8,3" VerticalAlignment="Center"/>
                         </Grid>
+                        <Grid x:Name="FrameDropNotice" IsVisible="False" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock x:Name="FrameDropNoticeText" Text="当前设备的翻页动画帧率偏低，建议关闭玻璃效果或改用单行时钟。"
+                                       Foreground="{Binding Chrome.TextPrimary}" TextWrapping="Wrap" FontSize="14" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" x:Name="SwitchToClassicButton" Content="改用单行时钟"
+                                    Click="SwitchToClassicClock_Click" ClickMode="Press"
+                                    Foreground="{Binding Chrome.ButtonForeground}" Background="{Binding Chrome.ButtonBackground}"
+                                    BorderThickness="0" Padding="10,3" FontSize="13" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" Content="我知道了" Click="DismissFrameDropNotice_Click" ClickMode="Press"
+                                    Foreground="{Binding Chrome.ButtonForeground}" Background="{Binding Chrome.ButtonBackground}"
+                                    BorderThickness="0" Padding="10,3" FontSize="13" VerticalAlignment="Center"/>
+                        </Grid>
                         <StackPanel Spacing="8" IsVisible="{Binding ShowReminderPanel}">
                             <!-- 降雨提醒（未并入第一行才在面板显示）：☔ + 主标题 + 小字号副标题，用降水色 -->
                             <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowRainReminderPanel}">
@@ -462,8 +470,6 @@
                                            Foreground="{Binding RainColorBrush}"/>
                                 <TextBlock Text="{Binding RainReminderTitle}" FontSize="19" FontWeight="Bold"
                                            Foreground="{Binding RainColorBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding RainSubtitle}" FontSize="12" Foreground="{Binding Chrome.TextSecondary}" VerticalAlignment="Center"
-                                           IsVisible="{Binding HasRainSubtitle}"/>
                             </StackPanel>
                             <!-- 倒计时（未并入第一行才在面板显示） -->
                             <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowCountdownPanel}">
@@ -471,8 +477,6 @@
                                            Foreground="{Binding Chrome.TextPrimary}"/>
                                 <TextBlock Text="{Binding CountdownText}" FontSize="19" FontWeight="Bold"
                                            Foreground="{Binding Chrome.Countdown}" VerticalAlignment="Center" TextWrapping="Wrap"/>
-                                <TextBlock Text="{Binding CountdownSubtitle}" FontSize="12" Foreground="{Binding Chrome.TextSecondary}" VerticalAlignment="Center"
-                                           IsVisible="{Binding HasCountdownSubtitle}"/>
                             </StackPanel>
                             <!-- 文本（未并入第一行才在面板显示；跟随 CI 主界面文本组件） -->
                             <TextBlock Text="{Binding ReminderText}" FontSize="{Binding ReminderTextFontSize}"

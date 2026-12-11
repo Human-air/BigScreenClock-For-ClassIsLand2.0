@@ -60,6 +60,20 @@ public class Plugin : PluginBase
         if (File.Exists(settingsPath))
             ClockThemeApplier.MigrateLegacySettings(Settings);
 
+        // 匿名设备标识：只用于统计去重，不含任何硬件信息
+        if (string.IsNullOrWhiteSpace(Settings.DeviceId))
+        {
+            Settings.DeviceId = Guid.NewGuid().ToString("N");
+            SaveSettings();
+        }
+
+        // 老配置已经是 V3 但没有开始时间：从现在起算 30 天，否则满意度永远不会出现
+        if (Settings.NoiseAlgorithmVersion == 3 && string.IsNullOrEmpty(Settings.V3ChosenAtUtc))
+        {
+            Settings.V3ChosenAtUtc = DateTimeOffset.UtcNow.ToString("O");
+            SaveSettings();
+        }
+
         // 勾选了上传算法选择时，每次启动 ClassIsland 最多发送一次
         AlgorithmChoiceReporter.TrySend(Settings);
 

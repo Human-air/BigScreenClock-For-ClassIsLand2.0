@@ -60,6 +60,9 @@ public class AlertInfo
     /// <see cref="PluginSettings.CameraAlertFontSize"/>）。</summary>
     public double FontSize { get; init; } = DefaultFontSize;
 
+    /// <summary>条目自定义颜色（如节气主题色）。为空则按等级取默认色。</summary>
+    public string? ColorHex { get; init; }
+
     /// <summary>预警条目的默认字号（沿用加这个设置项之前的值）。</summary>
     public const double DefaultFontSize = 15;
 }

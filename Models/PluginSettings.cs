@@ -34,6 +34,9 @@ public class PluginSettings : INotifyPropertyChanged
     private int _noiseAlgorithmVersion = 2;
     private bool _algorithmChoicePrompted;
     private bool _shareAlgorithmChoice = true;
+    private string _deviceId = "";                  // 匿名设备标识：统计去重用，不含任何硬件信息
+    private string _v3ChosenAtUtc = "";             // 切到 V3 的时间，满 30 天后问一次满意度
+    private int _satisfaction = -1;                 // 30 天满意度：-1 未回答，0 不满意，1 满意
     private double _fallWindowSeconds = 5.0;
     private double _samplingIntervalSeconds = 0.2;
     private bool _enableNoiseDebugLog;
@@ -46,6 +49,7 @@ public class PluginSettings : INotifyPropertyChanged
     private double _clockPositionPercent = 30;      // 时钟中心在主体区高度的 30% 处
     private double _volumePositionPercent = 80;     // 音量条中心在主体区高度的 80% 处
     private int _displayRegion;
+    private bool _halfScreenQuickToggle = true;   // 大屏上点黑屏区快速切半屏/全屏
     private double _visibleWidthPercent = 50;
     private int _courseInfoFontSize = 28;
     private int _countFontSize = 24;
@@ -53,6 +57,9 @@ public class PluginSettings : INotifyPropertyChanged
     private int _appliedPaletteVariant = ClockTheme.VariantUnknown;
     private bool _backgroundEnabled;
     private bool _backgroundSectionExpanded;
+    private bool _courseInfoSectionExpanded;
+    private bool _reminderSectionExpanded;
+    private bool _cameraSectionExpanded;
     private int _backgroundThemeMode;
     private string _backgroundImageFile = "";
     private int _backgroundImageStretch;
@@ -70,7 +77,10 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showCountdownReminder = true;
     private bool _showTextReminder = true;
     private bool _showRainReminder = true;
-    private bool _showEmojiSubtitles = true;
+    private int _dateDisplayMode = 2;               // 0=仅公历 1=仅农历 2=公历+农历（上公历下农历）
+    private bool _showSolarTermReminder = true;     // 二十四节气提醒
+    private bool _showCoolingReminder = true;       // 降温提醒（今天 vs 明天）
+    private double _coolingAlertThreshold = 5;      // 降温多少度才提醒
     private bool _showTrayMenuEntry = false;
     private bool _pauseWhenMinimized = true;
     private int _minimizePauseMinutes = 5;
@@ -214,6 +224,27 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _backgroundSectionExpanded;
         set { _backgroundSectionExpanded = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>「课程信息」子项那一组展开着没有（默认收起，打开开关自动展开，状态跨重启记住）。</summary>
+    public bool CourseInfoSectionExpanded
+    {
+        get => _courseInfoSectionExpanded;
+        set { _courseInfoSectionExpanded = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>「提醒显示」子项那一组展开着没有（同上）。</summary>
+    public bool ReminderSectionExpanded
+    {
+        get => _reminderSectionExpanded;
+        set { _reminderSectionExpanded = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>「摄像头占用」下面的设备设置展开着没有。</summary>
+    public bool CameraSectionExpanded
+    {
+        get => _cameraSectionExpanded;
+        set { _cameraSectionExpanded = value; OnPropertyChanged(); }
     }
 
     private bool _adjustingLayout;
@@ -533,6 +564,32 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
+    /// <summary>匿名设备标识：只用于统计去重，随机 GUID，不含任何硬件信息。</summary>
+    public string DeviceId
+    {
+        get => _deviceId;
+        set { _deviceId = value ?? ""; OnPropertyChanged(); }
+    }
+
+    /// <summary>把计数算法切成 V3 的时间（UTC，ISO 8601）。切回 V2 时清空。</summary>
+    public string V3ChosenAtUtc
+    {
+        get => _v3ChosenAtUtc;
+        set { _v3ChosenAtUtc = value ?? ""; OnPropertyChanged(); }
+    }
+
+    /// <summary>使用 V3 满 30 天后的满意度：-1 未回答，0 不满意，1 满意。</summary>
+    public int Satisfaction
+    {
+        get => _satisfaction;
+        set
+        {
+            if (_satisfaction == value) return;
+            _satisfaction = value;
+            OnPropertyChanged();
+        }
+    }
+
     private void SetNoisyPromotionSeconds(ref double current, double value, [CallerMemberName] string? name = null)
     {
         if (!double.IsFinite(value)) return;
@@ -675,6 +732,13 @@ public class PluginSettings : INotifyPropertyChanged
         set { _displayRegion = Math.Clamp(value, 0, 2); OnPropertyChanged(); }
     }
 
+    /// <summary>大屏上连续点黑屏区（七下）快速切换全屏/半屏；关闭后手势不生效。</summary>
+    public bool HalfScreenQuickToggle
+    {
+        get => _halfScreenQuickToggle;
+        set { _halfScreenQuickToggle = value; OnPropertyChanged(); }
+    }
+
     /// <summary>
     /// 可见区域宽度占整屏的百分比（30~70）。只在 <see cref="DisplayRegion"/> 非 0 时生效。
     /// 不写死 50%：各校黑板推开的幅度不一样；上限卡在 70，再多就不该算「半屏」了。
@@ -736,11 +800,44 @@ public class PluginSettings : INotifyPropertyChanged
         set { _showRainReminder = value; OnPropertyChanged(); }
     }
 
-    /// <summary>是否显示颜文字副标题（气温旁「记得防晒 (っ'ω')ﾉ」、日期旁「别熬啦 (｡-_-｡)」等趣味提醒；关闭则只留正文字幕）。</summary>
-    public bool ShowEmojiSubtitles
+    /// <summary>日期显示模式：0 仅公历、1 仅农历、2 两者同时（上公历下农历）。</summary>
+    public int DateDisplayMode
     {
-        get => _showEmojiSubtitles;
-        set { _showEmojiSubtitles = value; OnPropertyChanged(); }
+        get => _dateDisplayMode;
+        set
+        {
+            var mode = value is >= 0 and <= 2 ? value : 2;
+            if (mode == _dateDisplayMode) return;
+            _dateDisplayMode = mode;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>是否在提醒里显示二十四节气（当天是节气时才出现）。</summary>
+    public bool ShowSolarTermReminder
+    {
+        get => _showSolarTermReminder;
+        set { _showSolarTermReminder = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>是否显示降温提醒（明天最低温比今天低够阈值）。</summary>
+    public bool ShowCoolingReminder
+    {
+        get => _showCoolingReminder;
+        set { _showCoolingReminder = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>降温提醒阈值（摄氏度）：明天最低温比今天低多少度才提醒。</summary>
+    public double CoolingAlertThreshold
+    {
+        get => _coolingAlertThreshold;
+        set
+        {
+            var v = Math.Clamp(value, 1, 15);
+            if (Math.Abs(v - _coolingAlertThreshold) < 0.01) return;
+            _coolingAlertThreshold = v;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>是否在 CI 托盘的右键菜单里显示「进入大屏时钟」入口（关闭则从菜单移除）。</summary>

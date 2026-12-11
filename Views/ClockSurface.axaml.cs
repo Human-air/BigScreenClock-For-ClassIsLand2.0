@@ -58,6 +58,8 @@ public partial class ClockSurface : UserControl
         // 半屏模式下点黑着的那一边三下 → 回到全屏（黑板挡住时看不见，但平时可以这样退出来）
         AddHandler(PointerPressedEvent, OnEmptyAreaPressed, RoutingStrategies.Tunnel, true);
 
+        StartFrameDropWatch();
+
         SizeChanged += (_, _) => ApplyDisplayRegion();
         DataContextChanged += (_, _) =>
         {
@@ -132,6 +134,105 @@ public partial class ClockSurface : UserControl
 
     private DispatcherTimer? _glassFallbackNoticeTimer;
 
+    // ===== 翻页帧率采样：翻页动画在弱显卡 + 4K + 液态玻璃下会掉到十几帧 =====
+    // 每 16ms 打一次点，间隔超过 45ms 算一次掉帧；窗口内累计够了就先降玻璃档，
+    // 降到底还掉帧再提示用户改用单行时钟。降级只动玻璃，不会退出大屏。
+    private DispatcherTimer? _frameDropTimer;
+    private long _lastFrameTickMs;
+    private int _frameDropSamples;
+    private DateTime _nextFrameDropCheck = DateTime.MinValue;
+    private bool _frameDropNoticeShown;
+
+    private const int FrameGapThresholdMs = 45;
+    private const int FrameDropSamplesToAct = 12;
+    private const int FrameDropAutoSwitchSeconds = 60;
+    private DispatcherTimer? _frameDropCountdownTimer;
+    private int _frameDropSecondsLeft;
+
+    private void StartFrameDropWatch()
+    {
+        if (_frameDropTimer is not null) return;
+        _frameDropTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _frameDropTimer.Tick += OnFrameTick;
+        _lastFrameTickMs = Environment.TickCount64;
+        _frameDropTimer.Start();
+    }
+
+    private void OnFrameTick(object? sender, EventArgs e)
+    {
+        var nowMs = Environment.TickCount64;
+        var gapMs = nowMs - _lastFrameTickMs;
+        _lastFrameTickMs = nowMs;
+
+        // 只在“大屏可见 + 正在用翻页时钟”时统计，其它时候不占资源也不误伤
+        if (!IsEffectivelyVisible) return;
+        if (Plugin.Settings is not { FlipClockEnabled: true }) return;
+        if (DateTime.Now < _nextFrameDropCheck) return;
+
+        if (gapMs >= FrameGapThresholdMs) _frameDropSamples++;
+        if (_frameDropSamples < FrameDropSamplesToAct) return;
+
+        _frameDropSamples = 0;
+        _nextFrameDropCheck = DateTime.Now.AddSeconds(10);
+
+        if (Backdrop.CanLowerGlassNow)
+        {
+            // 先降折射清晰度，不够再降档；与现有自动降级同一套规则，只是触发得更早
+            Backdrop.ObserveFrameDrop($"frameGapMs={gapMs}");
+        }
+        else if (!_frameDropNoticeShown)
+        {
+            _frameDropNoticeShown = true;
+            ShowFrameDropNotice();
+        }
+    }
+
+    /// <summary>掉帧提示：60 秒内无应答就自动改用单行时钟，按钮右边显示倒计时。</summary>
+    private void ShowFrameDropNotice()
+    {
+        FrameDropNoticeText.Text = "当前设备的翻页动画帧率偏低，建议关闭玻璃效果或改用单行时钟。";
+        FrameDropNotice.IsVisible = true;
+
+        _frameDropSecondsLeft = FrameDropAutoSwitchSeconds;
+        SwitchToClassicButton.Content = $"改用单行时钟 {_frameDropSecondsLeft}";
+
+        _frameDropCountdownTimer ??= new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _frameDropCountdownTimer.Tick -= OnFrameDropCountdownTick;
+        _frameDropCountdownTimer.Tick += OnFrameDropCountdownTick;
+        _frameDropCountdownTimer.Start();
+    }
+
+    private void OnFrameDropCountdownTick(object? sender, EventArgs e)
+    {
+        _frameDropSecondsLeft--;
+        if (_frameDropSecondsLeft <= 0)
+        {
+            SwitchToClassicClock();
+            return;
+        }
+        SwitchToClassicButton.Content = $"改用单行时钟 {_frameDropSecondsLeft}";
+    }
+
+    private void SwitchToClassicClock_Click(object? sender, RoutedEventArgs e) => SwitchToClassicClock();
+
+    private void SwitchToClassicClock()
+    {
+        if (Plugin.Settings is { } settings && settings.FlipClockEnabled)
+        {
+            settings.FlipClockEnabled = false;
+            Plugin.SaveSettings();
+        }
+        HideFrameDropNotice();
+    }
+
+    private void DismissFrameDropNotice_Click(object? sender, RoutedEventArgs e) => HideFrameDropNotice();
+
+    private void HideFrameDropNotice()
+    {
+        _frameDropCountdownTimer?.Stop();
+        FrameDropNotice.IsVisible = false;
+    }
+
     private void OnGlassFallbackApplied(GlassMode previous, GlassMode current, GlassFallbackReason reason)
     {
         if (TopLevel.GetTopLevel(this) is not FullScreenClockWindow) return;
@@ -140,6 +241,7 @@ public partial class ClockSurface : UserControl
         {
             GlassFallbackReason.RenderingFailed => "玻璃渲染多次失败",
             GlassFallbackReason.SlowRendering => "玻璃渲染持续缓慢",
+            GlassFallbackReason.FrameDrop => "翻页动画掉帧",
             _ => "界面反复卡顿",
         };
         PublishGlassAppearance();
@@ -664,6 +766,7 @@ public partial class ClockSurface : UserControl
         if (IsPreview) return;
         if (IsQuickSettingsOpen) return;   // 面板开着时点黑屏区是关面板，不算「三击退出半屏」
         if (Plugin.Settings is not { } settings) return;
+        if (!settings.HalfScreenQuickToggle) return;   // 快速切换开关关掉后手势不生效
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         if (IsInteractiveControl(e.Source)) return;   // 点在按钮/滚动区上不算点屏幕
 
@@ -691,15 +794,15 @@ public partial class ClockSurface : UserControl
         // 不去重的话双击就成了三下，半屏会被误退出。120 毫秒内的重复事件按同一次点击算。
         if ((now - _lastEmptyAreaTap).TotalMilliseconds < 120) return;
 
-        // 一秒内、且都在同一侧才算连续三击；换了半边就重新数
-        if ((now - _lastEmptyAreaTap).TotalMilliseconds > 1000 || side != _emptyAreaTapSide)
+        // 3 秒内、且都在同一侧才算连续七击（和三击太容易误触，改成和进「关于」一样的七下）；换了半边就重新数
+        if ((now - _lastEmptyAreaTap).TotalMilliseconds > 3000 || side != _emptyAreaTapSide)
         {
             _emptyAreaTapCount = 0;
             _emptyAreaTapSide = side;
         }
         _lastEmptyAreaTap = now;
 
-        if (++_emptyAreaTapCount < 3) return;
+        if (++_emptyAreaTapCount < 7) return;
         _emptyAreaTapCount = 0;
         _emptyAreaTapSide = 0;
         settings.DisplayRegion = side;   // 设置变更通知会接着走 ApplyDisplayRegion

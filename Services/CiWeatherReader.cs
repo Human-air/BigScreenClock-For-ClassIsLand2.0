@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using EveningSelfStudyClock.Models;
 
@@ -98,6 +99,57 @@ public static class CiWeatherReader
         {
             return (null, null, new());
         }
+    }
+
+    /// <summary>
+    /// 从 CI 缓存读每日预报温度（今天 / 明天）。返回（今日最高, 今日最低, 明日最高, 明日最低），缺数据为 null。
+    /// forecastDaily.temperature.value[i] 是 {{from:最高, to:最低}}，下标 0 = 今天，1 = 明天。
+    /// </summary>
+    public static (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin)
+        ReadDailyTemperatures(string settingsPath, DateTimeOffset? now = null)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (!TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)) return (null, null, null, null);
+
+            // 预报没有逐日日期，只能靠数组索引认今天/明天；数据超过 36 小时没刷新就整体错位，宁可不提醒
+            if (TryGetProp(lw, "updateTime", out var updateEl) && updateEl.ValueKind == JsonValueKind.Number
+                && updateEl.TryGetInt64(out var updateUnixMs) && updateUnixMs > 0)
+            {
+                var updated = DateTimeOffset.FromUnixTimeMilliseconds(updateUnixMs).ToLocalTime();
+                var reference = now ?? DateTimeOffset.Now;
+                if (reference - updated > TimeSpan.FromHours(36)) return (null, null, null, null);
+            }
+
+            if (!TryGetProp(lw, "forecastDaily", out var daily)) return (null, null, null, null);
+            if (!TryGetProp(daily, "temperature", out var temperature)) return (null, null, null, null);
+            if (!TryGetProp(temperature, "value", out var values) || values.ValueKind != JsonValueKind.Array)
+                return (null, null, null, null);
+
+            var days = new List<(double? Max, double? Min)>();
+            foreach (var item in values.EnumerateArray())
+            {
+                if (days.Count >= 2) break;
+                days.Add((ReadTempNumber(item, "from"), ReadTempNumber(item, "to")));
+            }
+
+            if (days.Count == 0) return (null, null, null, null);
+            var today = days[0];
+            var tomorrow = days.Count > 1 ? days[1] : (null, null);
+            return (today.Max, today.Min, tomorrow.Max, tomorrow.Min);
+        }
+        catch
+        {
+            return (null, null, null, null);
+        }
+    }
+
+    private static double? ReadTempNumber(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !TryGetProp(element, name, out var value)) return null;
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
     }
 
     /// <summary>weathercn 天气码中「降水」类码（雨/雪/冻雨，雾/霾/沙尘不算）。用于未来降雨提醒。</summary>

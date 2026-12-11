@@ -1143,6 +1143,19 @@ public sealed class BackdropLayer : Control
         });
     }
 
+    /// <summary>当前还能不能继续降玻璃档（翻页掉帧的自适应降级用）。</summary>
+    internal bool CanLowerGlassNow => CanLowerGlass && CanWork && !_adjusting;
+
+    /// <summary>
+    /// 翻页动画掉帧时的处理：不等 1 秒的 UI 卡顿阀值，也不等内存看门狗，
+    /// 直接按同一套规则降一档（先降折射清晰度，再降档）。
+    /// </summary>
+    internal void ObserveFrameDrop(string detail)
+    {
+        if (!CanLowerGlassNow) return;
+        LowerGlass(GlassFallbackReason.FrameDrop, detail);
+    }
+
     internal void ObserveUiStall(TimeSpan now, double milliseconds)
     {
         if (milliseconds >= AdaptiveGlassQuality.StallMilliseconds &&
