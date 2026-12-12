@@ -15,8 +15,12 @@ public static class LunarCalendarHelper
         return lunar.MonthInChinese + "月" + lunar.DayInChinese;
     }
 
-    /// <summary>带「农历」前缀的完整写法，如「农历冬月初四」。</summary>
-    public static string FormatFull(DateTime date) => "农历" + FormatDate(date);
+    /// <summary>带农历干支年的完整写法，如「丙午年冬月初四」。</summary>
+    public static string FormatFull(DateTime date)
+    {
+        var lunar = ToLunar(date);
+        return lunar.YearInGanZhi + "年" + lunar.MonthInChinese + "月" + lunar.DayInChinese;
+    }
 
     /// <summary>当天节气名（如「立春」）；不是节气日返回 null。</summary>
     public static string? SolarTermOf(DateTime date)

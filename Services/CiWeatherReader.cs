@@ -161,19 +161,14 @@ public static class CiWeatherReader
     };
 
     /// <summary>
-    /// 从 CI Settings.json 缓存读取「未来降雨提醒」：返回主标题文本（如「20小时内当前地区有降雨」），
-    /// 未来无降雨返回 null。副标题「记得带伞哦」由界面固定显示。
+    /// 从 CI Settings.json 缓存读取「降水提醒」：只说「还有多久开始」或「还有多久结束」，
+    /// 没有可说的信息时返回 null（不再和天气块重复一句「当前正在降雨」）。
     /// </summary>
-    /// <remarks>
-    /// CI 的 LastWeatherInfo 里两段数据：
-    /// ① minutely.precipitation.value —— 未来 2 小时逐分钟降水（0=无 1=有），最精确，优先；
-    /// ② forecastHourly.weather.value —— 未来逐小时 weathercn 天气码，覆盖更长窗口，次选。
-    /// 文件缺失/字段缺失返回 null，不抛异常。
-    /// </remarks>
-    public static string? ReadRainReminder(string settingsPath)
+    /// <param name="currentCode">当前天气码（current.weather），用来判断现在到底下没下。</param>
+    public static string? ReadRainReminder(string settingsPath, string? currentCode)
     {
         var (minutely, hourly) = ReadRainArrays(settingsPath);
-        return ComputeRainReminder(minutely, hourly);
+        return ComputeRainReminder(minutely, hourly, currentCode);
     }
 
     /// <summary>到最近降雨的小时数（0=正在下、1=未来1小时内…）；未来无雨返回 null。用于「带伞提醒」是否在 6 小时内。</summary>
@@ -212,28 +207,49 @@ public static class CiWeatherReader
         }
     }
 
-    /// <summary>纯计算：由分钟级降水数组 + 逐小时天气码数组推算降雨提醒主标题；无雨返回 null。</summary>
-    /// <remarks>
-    /// ① 分钟级：找第一个「有降水」的位置 i（分钟），折算「X小时内」（i=0 表示正在下）；
-    /// ② 小时级：找第一个降水类天气码的位置 h（小时），h=0 表示当前小时在降雨。
-    /// </remarks>
-    public static string? ComputeRainReminder(IReadOnlyList<int>? minutely, IReadOnlyList<int>? hourlyWeather)
+    /// <summary>
+    /// 纯计算：降水提醒文案。
+    /// 「现在下没下」以当前天气码为准（current.weather），不用分钟级数组首项——
+    /// 否则会出现「左边显示阴天、右边说正在降雨」这种矛盾。
+    /// 正在降水 → 「降水预计 X 分钟后结束」；未降水 → 「降水预计 X 分钟后/小时后开始」。
+    /// 给不出时间时返回 null。
+    /// </summary>
+    public static string? ComputeRainReminder(
+        IReadOnlyList<int>? minutely, IReadOnlyList<int>? hourlyWeather, string? currentCode)
     {
+        var nowWet = currentCode is { Length: > 0 } && RainCodes.Contains(currentCode);
+
         if (minutely is { Count: > 0 })
         {
-            for (var i = 0; i < minutely.Count; i++)
+            if (nowWet)
+            {
+                // 正在降水：往后找连续降水段的终点，就是结束时间
+                var end = 0;
+                while (end + 1 < minutely.Count && minutely[end + 1] > 0) end++;
+                return end + 1 < minutely.Count ? $"降水预计 {end + 1} 分钟后结束" : null;
+            }
+
+            // 现在没下：先跳过最前面 10 分钟（分钟级数据常比当前天气早一步），再找开始点
+            var from = Math.Min(10, minutely.Count);
+            for (var i = from; i < minutely.Count; i++)
             {
                 if (minutely[i] <= 0) continue;
-                return i == 0 ? "当前正在降雨" : $"当前地区未来{i / 60 + 1}小时内有降雨";
+                return $"降水预计 {i} 分钟后开始";
+            }
+            for (var i = 0; i < from; i++)
+            {
+                if (minutely[i] <= 0) continue;
+                return $"降水预计 {Math.Max(1, i)} 分钟后开始";
             }
         }
 
-        if (hourlyWeather is { Count: > 0 })
+        // 小时级只用来补「还没开始」的情况；正在降水时小时级给不出结束时间，不硬凑
+        if (hourlyWeather is { Count: > 0 } && !nowWet)
         {
-            for (var h = 0; h < hourlyWeather.Count; h++)
+            for (var h = 1; h < hourlyWeather.Count; h++)
             {
                 if (!RainCodes.Contains(hourlyWeather[h].ToString("D2"))) continue;
-                return h == 0 ? "当前正在降雨" : $"当前地区未来{h}小时内有降雨";
+                return $"降水预计 {h} 小时后开始";
             }
         }
 

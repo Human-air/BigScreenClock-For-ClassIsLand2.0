@@ -9,10 +9,10 @@ namespace EveningSelfStudyClock.Models;
 public class PluginSettings : INotifyPropertyChanged
 {
     private ObservableCollection<string> _targetCourseNames = new() { "晚自习" };
-    private double _decibelQuietThreshold = 0.005;
-    private double _decibelGoodThreshold = 0.015;
-    private double _decibelNormalThreshold = 0.04;
-    private double _decibelNoisyThreshold = 0.08;
+    private double _decibelQuietThreshold = 0.030;
+    private double _decibelGoodThreshold = 0.060;
+    private double _decibelNormalThreshold = 0.080;
+    private double _decibelNoisyThreshold = 0.120;
     private string _backgroundColor = "#000000";
     private string _fontColor = "#ffffff";
     private string _progressColor = "#4FC3F7";
@@ -31,7 +31,7 @@ public class PluginSettings : INotifyPropertyChanged
     private double _noisySustainSeconds = 1.0;
     private double _noisyContinuousSeconds = NoiseEventDetector.DefaultNoisyContinuousSeconds;
     private double _noisyWindowRequiredSeconds = NoiseEventDetector.DefaultNoisyWindowRequiredSeconds;
-    private int _noiseAlgorithmVersion = 2;
+    private int _noiseAlgorithmVersion = 3;
     private bool _algorithmChoicePrompted;
     private bool _shareAlgorithmChoice = true;
     private string _deviceId = "";                  // 匿名设备标识：统计去重用，不含任何硬件信息
@@ -44,12 +44,17 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _logKeepByDuration = true;
     private int _logKeepMinutes = 10;
     private int _logKeepMinKb = 100;
-    private int _clockFontSize = 180;
+    private int _clockFontSize = 210;
     private bool _flipClockEnabled;                 // 翻页时钟：每位数字一张卡片，变化时翻牌（默认关闭）
     private double _clockPositionPercent = 30;      // 时钟中心在主体区高度的 30% 处
     private double _volumePositionPercent = 80;     // 音量条中心在主体区高度的 80% 处
     private int _displayRegion;
     private bool _halfScreenQuickToggle = true;   // 大屏上点黑屏区快速切半屏/全屏
+    private bool _lockWithManagementPassword;   // 也接受 CI 集控的管理密码（可选）
+    private string _settingsPasswordHash = "";   // 插件自己的设置密码（PBKDF2），空=未设
+    private string _settingsPasswordSalt = "";
+    private int _protectedSections;                // 受保护板块位掩码，默认一个也不勾
+    private int _managementPasswordLevel = 1;      // 用 CI 密码解锁时要求的等级：0=用户 1=管理员
     private double _visibleWidthPercent = 50;
     private int _courseInfoFontSize = 28;
     private int _countFontSize = 24;
@@ -77,7 +82,7 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _showCountdownReminder = true;
     private bool _showTextReminder = true;
     private bool _showRainReminder = true;
-    private int _dateDisplayMode = 2;               // 0=仅公历 1=仅农历 2=公历+农历（上公历下农历）
+    private int _dateDisplayMode = 0;               // 0=仅公历 1=仅农历 2=公历+农历（上公历下农历）
     private bool _showSolarTermReminder = true;     // 二十四节气提醒
     private bool _showCoolingReminder = true;       // 降温提醒（今天 vs 明天）
     private double _coolingAlertThreshold = 5;      // 降温多少度才提醒
@@ -737,6 +742,46 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _halfScreenQuickToggle;
         set { _halfScreenQuickToggle = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 也接受 ClassIsland 集控里那个管理密码：开启后，CI 里配了密码也能解锁本插件设置。
+    /// </summary>
+    public bool LockWithManagementPassword
+    {
+        get => _lockWithManagementPassword;
+        set { _lockWithManagementPassword = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>插件自己的设置密码（PBKDF2-SHA256 + 随机盐的 Base64），空字符串表示没设密码。</summary>
+    public string SettingsPasswordHash
+    {
+        get => _settingsPasswordHash;
+        set { _settingsPasswordHash = value ?? ""; OnPropertyChanged(); }
+    }
+
+    /// <summary>设置密码的盐（Base64）。</summary>
+    public string SettingsPasswordSalt
+    {
+        get => _settingsPasswordSalt;
+        set { _settingsPasswordSalt = value ?? ""; OnPropertyChanged(); }
+    }
+
+    /// <summary>受保护的板块位掩码（见 SettingsSection）。0 = 不保护任何板块。</summary>
+    public int ProtectedSections
+    {
+        get => _protectedSections;
+        set { _protectedSections = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 用 ClassIsland 管理密码解锁时要求的等级：0 = 用户认证，1 = 管理员认证。
+    /// 管理员凭据为空时 CI 会自动回退到用户凭据。
+    /// </summary>
+    public int ManagementPasswordLevel
+    {
+        get => _managementPasswordLevel;
+        set { _managementPasswordLevel = Math.Clamp(value, 0, 1); OnPropertyChanged(); }
     }
 
     /// <summary>

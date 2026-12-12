@@ -579,7 +579,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     public string ProgressColor => _settings.ProgressColor;
     public string CourseInfoColor => _settings.CourseInfoColor;
     public string NoiseTitleColor => _settings.NoiseTitleColor;
-    public string RainColor => _settings.RainColor;
+
+    /// <summary>降水提醒色：不再可调，按当前天气码的强度取固定蓝（雪取蓝白）。</summary>
+    public string RainColor => WeatherPalette.RainReminderColor(_weatherCode, Chrome.IsLight);
 
     /// <summary>
     /// 当前主题的界面「底色 / 文字」画刷（背景白/黑时整批翻转）。
@@ -613,7 +615,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     /// <summary>进度带「未进行」部分颜色（随主题：深色底上的低饱和深蓝 / 浅色底上的浅灰蓝）。</summary>
     public IBrush ProgressTrackBrush => Chrome.VolumeTrack;
 
-    /// <summary>降水提醒色（设置项，默认蓝）：降雨提醒块用它，颜色可在设置里调。</summary>
+    /// <summary>降水提醒色（按降水强度固定，不可调）：降雨提醒块用它。</summary>
     public IBrush RainColorBrush => new SolidColorBrush(Color.Parse(RainColor));
 
     /// <summary>当前天气是不是降水类（按 CI 天气码判断；雾/霾/沙尘不算）。</summary>
@@ -1514,7 +1516,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             }
 
             _weatherCode = string.IsNullOrEmpty(code) ? null : code;
-            RainReminderTitle = CiWeatherReader.ReadRainReminder(settingsPath) ?? "";
+            RainReminderTitle = CiWeatherReader.ReadRainReminder(settingsPath, code) ?? "";
             NotifyReminderChanged();
         }
         catch { }

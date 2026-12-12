@@ -4,7 +4,8 @@
              xmlns:cp="clr-namespace:Avalonia.Controls;assembly=Avalonia.Controls.ColorPicker"
              xmlns:ci="clr-namespace:ClassIsland.Core.MarkupExtensions;assembly=ClassIsland.Core"
              xmlns:cis="clr-namespace:ClassIsland.Core;assembly=ClassIsland.Core"
-             x:Class="EveningSelfStudyClock.Settings.SettingsPage">
+             x:Class="EveningSelfStudyClock.Settings.SettingsPage"
+             Background="Transparent">
     <UserControl.Styles>
         <!-- 矢量图标：用 CI 自带的 Lucide 图标字体，{ci:LI 图标名} 取字形 -->
         <Style Selector="TextBlock.icon">
@@ -70,14 +71,20 @@
              圆角 ControlCornerRadius(4)；文字颜色同样绑 FluentAvalonia 主题键，随 CI 主题自动切换。
              卡片跟着窗口一起变宽，铺满整个设置区域（本页标了 [FullWidthPage]，
              CI 的页面标题也就固定靠左，左距 12 与这里的 12 对齐）。 -->
-        <ScrollViewer x:Name="SettingsScroll" Grid.Column="0" Padding="0,0,12,0">
+        <!-- 左栏包一层圆角：卡片滚到顶部/底部时跟着圆角收边，和右侧更新说明的圆角一致 -->
+        <Border Grid.Column="0" CornerRadius="8" ClipToBounds="True" Background="Transparent">
+        <ScrollViewer x:Name="SettingsScroll" Padding="0,0,12,0">
             <StackPanel Spacing="12" Margin="0,8,0,8">
+                <StackPanel Spacing="12">
 
                 <!-- 功能开关 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                <Grid>
+<Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="14,12">
+                        BorderThickness="1" CornerRadius="4" Padding="14,12"
+                        IsEnabled="{Binding IsShowSwitchesEditable}">
                 <StackPanel Spacing="8">
+
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Settings}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
@@ -249,8 +256,9 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- 摄像头占用：开关与设备设置放在一起，箭头紧跟标题；展开内容用浅色底框包住 -->
-                        <StackPanel Orientation="Horizontal" Spacing="2" Margin="0,4,0,0">
+                        <!-- 摄像头占用：开关与箭头在左，字号调节在同行最右；展开区只列可监测设备 -->
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="16" Margin="0,4,0,0">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2">
                             <CheckBox IsChecked="{Binding ShowCameraReminder}" FontSize="14">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
                                     <TextBlock Classes="icon" Text="{ci:LI Webcam}" FontSize="13"/>
@@ -260,7 +268,7 @@
                             <Button Tag="camera" Click="ToggleSection_Click" Cursor="Hand"
                                     Background="{DynamicResource ControlFillColorDefaultBrush}"
                                     BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                                    BorderThickness="1" CornerRadius="6" Padding="10,4"
+                                    BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="2,0,0,0"
                                     VerticalAlignment="Center">
                                 <Panel>
                                     <TextBlock Classes="icon" Text="{ci:LI ChevronDown}" FontSize="18"
@@ -269,38 +277,40 @@
                                                IsVisible="{Binding IsCameraSectionExpanded}"/>
                                 </Panel>
                             </Button>
-                        </StackPanel>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                        HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <TextBlock Text="提醒字号" FontSize="12" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <Slider x:Name="CameraAlertFontSlider"
+                                        Value="{Binding CameraAlertFontSize}" Minimum="15" Maximum="19"
+                                        TickFrequency="1" Width="90" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding CameraAlertFontSizeText}" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
+                                           TextAlignment="Center" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Grid>
                         <Border Margin="0,2,0,0" Padding="14,10" CornerRadius="6"
                                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                                 BorderThickness="1"
                                 IsVisible="{Binding IsCameraSectionExpanded}">
                             <StackPanel Spacing="6" IsEnabled="{Binding ShowCameraReminder}">
-                            <TextBlock Text="首次使用默认提醒所有摄像头。在这里取消设备勾选可关闭对应的提醒。" FontSize="12"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                            <ItemsControl ItemsSource="{Binding CameraDevices}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <CheckBox IsChecked="{Binding IsSelected}" FontSize="14"
-                                                  Content="{Binding Name}"/>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <Button Content="刷新设备列表" Click="RefreshCameras_Click"
-                                    FontSize="13" HorizontalAlignment="Left"/>
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                                <TextBlock Text="摄像头提醒字号" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                                <Slider x:Name="CameraAlertFontSlider"
-                                        Value="{Binding CameraAlertFontSize}" Minimum="15" Maximum="19"
-                                        TickFrequency="1" Width="90" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding CameraAlertFontSizeText}" FontSize="12"
-                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="44"
-                                           TextAlignment="Center" VerticalAlignment="Center"/>
-                            </StackPanel>
-                            <TextBlock Text="{Binding CameraHint}" FontSize="11" TextWrapping="Wrap"
-                                       IsVisible="{Binding HasCameraHint}"
-                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                                <TextBlock Text="可监测的设备" FontSize="12"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <ItemsControl ItemsSource="{Binding CameraDevices}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsSelected}" FontSize="14"
+                                                      Content="{Binding Name}"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="刷新设备列表" Click="RefreshCameras_Click"
+                                        FontSize="13" HorizontalAlignment="Left"/>
+                                <TextBlock Text="{Binding CameraHint}" FontSize="11" TextWrapping="Wrap"
+                                           IsVisible="{Binding HasCameraHint}"
+                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -316,6 +326,25 @@
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                 </StackPanel>
                 </Border>
+                    <Border IsVisible="{Binding IsShowSwitchesLocked}"
+                        Background="#42000000" CornerRadius="4">
+                            <!-- 居中浮起的小卡片；外层只是半透明蒙版，不做模糊，省得每帧重绘 -->
+                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="20,14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    BoxShadow="0 4 16 0 #66000000">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Classes="icon" Text="{ci:LI Lock}" FontSize="22" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <TextBlock Text="此板块受密码保护" FontSize="13"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <Button Content="解锁" Click="UnlockSettings_Click" Padding="18,4" CornerRadius="6"
+                                            HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                    </Border>
+</Grid>
 
                 <!-- 目标课程 -->
                 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
@@ -447,11 +476,14 @@
                 </StackPanel>
                 </Border>
 
-                <!-- 记录参数 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+<!-- 记录参数 -->
+                <Grid>
+<Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="14,12">
+                        BorderThickness="1" CornerRadius="4" Padding="14,12"
+                        IsEnabled="{Binding IsRecordParamsEditable}">
                 <StackPanel Spacing="8">
+
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Calculator}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
@@ -570,12 +602,34 @@
                     </Grid>
                 </StackPanel>
                 </Border>
+                    <Border IsVisible="{Binding IsRecordParamsLocked}"
+                        Background="#42000000" CornerRadius="4">
+                            <!-- 居中浮起的小卡片；外层只是半透明蒙版，不做模糊，省得每帧重绘 -->
+                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="20,14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    BoxShadow="0 4 16 0 #66000000">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Classes="icon" Text="{ci:LI Lock}" FontSize="22" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <TextBlock Text="此板块受密码保护" FontSize="13"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <Button Content="解锁" Click="UnlockSettings_Click" Padding="18,4" CornerRadius="6"
+                                            HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                    </Border>
+</Grid>
 
-                <!-- 设置迁移（独立于外观） -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+<!-- 设置迁移（独立于外观） -->
+                <Grid>
+<Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="14,12">
+                        BorderThickness="1" CornerRadius="4" Padding="14,12"
+                        IsEnabled="{Binding IsMigrationEditable}">
                 <StackPanel Spacing="6">
+
                     <TextBlock Text="设置迁移" FontSize="17" FontWeight="Bold"
                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -588,12 +642,100 @@
                     <TextBlock x:Name="SettingsMigrationStatus" TextWrapping="Wrap"/>
                 </StackPanel>
                 </Border>
+                    <Border IsVisible="{Binding IsMigrationLocked}"
+                        Background="#42000000" CornerRadius="4">
+                            <!-- 居中浮起的小卡片；外层只是半透明蒙版，不做模糊，省得每帧重绘 -->
+                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="20,14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    BoxShadow="0 4 16 0 #66000000">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Classes="icon" Text="{ci:LI Lock}" FontSize="22" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <TextBlock Text="此板块受密码保护" FontSize="13"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <Button Content="解锁" Click="UnlockSettings_Click" Padding="18,4" CornerRadius="6"
+                                            HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                    </Border>
+</Grid>
 
-                <!-- 外观 -->
+                <!-- 访问保护：插件自己的密码；可单独勾选要锁的板块，也可选接受 CI 管理密码 -->
                 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12">
                 <StackPanel Spacing="8">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Classes="icon" Text="{ci:LI ShieldCheck}" FontSize="17"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="访问保护" FontSize="17" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding PasswordStatusText}" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                    <!-- 还没设密码：直接在这里设 -->
+                    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8"
+                          IsVisible="{Binding !HasSettingsPassword}">
+                        <TextBlock Grid.Column="0" Text="新密码" VerticalAlignment="Center" FontSize="13"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBox Grid.Column="1" Text="{Binding NewPassword, Mode=TwoWay}" PasswordChar="●"
+                                 Width="140" FontSize="13"/>
+                        <TextBlock Grid.Column="2" Text="确认" VerticalAlignment="Center" FontSize="13"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        <TextBox Grid.Column="3" Text="{Binding ConfirmPassword, Mode=TwoWay}" PasswordChar="●"
+                                 Width="140" FontSize="13"/>
+                        <Button Grid.Column="4" Content="设置密码" Click="SavePassword_Click"
+                                Padding="12,4" CornerRadius="6"/>
+                    </Grid>
+
+                    <!-- 已设密码：改密码与清除都要先验原密码，界面上不留输入框 -->
+                    <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasSettingsPassword}">
+                        <Button Content="修改密码" Click="ChangePassword_Click" Padding="12,4" CornerRadius="6"/>
+                        <Button Content="清除密码" Click="ClearPassword_Click" Padding="12,4" CornerRadius="6"/>
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding PasswordActionStatus}" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="勾选需要密码才能修改的板块（默认一个都不勾）：" FontSize="12"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <WrapPanel>
+                        <CheckBox IsChecked="{Binding ProtectShowSwitches}" IsEnabled="{Binding HasSettingsPassword}"
+                                  FontSize="13" Content="显示开关" Margin="0,0,16,0"/>
+                        <CheckBox IsChecked="{Binding ProtectRecordParams}" IsEnabled="{Binding HasSettingsPassword}"
+                                  FontSize="13" Content="记录参数" Margin="0,0,16,0"/>
+                        <CheckBox IsChecked="{Binding ProtectAppearance}" IsEnabled="{Binding HasSettingsPassword}"
+                                  FontSize="13" Content="外观" Margin="0,0,16,0"/>
+                        <CheckBox IsChecked="{Binding ProtectNotify}" IsEnabled="{Binding HasSettingsPassword}"
+                                  FontSize="13" Content="飞书推送" Margin="0,0,16,0"/>
+                    </WrapPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <CheckBox IsChecked="{Binding LockWithManagementPassword}" FontSize="13"
+                                  IsEnabled="{Binding NeedsManagementPassword}"
+                                  Content="也接受 ClassIsland 集控的管理密码"
+                                  VerticalAlignment="Center"/>
+                        <ComboBox SelectedIndex="{Binding ManagementPasswordLevelIndex}" Width="130" FontSize="13"
+                                  IsEnabled="{Binding LockWithManagementPassword}">
+                            <ComboBoxItem Content="用户密码"/>
+                            <ComboBoxItem Content="管理员密码"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <TextBlock Text="{Binding ManagementPasswordHint}" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                </StackPanel>
+                </Border>
+
+<!-- 外观 -->
+                <Grid>
+<Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1" CornerRadius="4" Padding="14,12"
+                        IsEnabled="{Binding IsAppearanceEditable}">
+                <StackPanel Spacing="8">
+
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Palette}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
@@ -614,7 +756,7 @@
                     </Grid>
                     <!-- 半屏模式：教室推拉黑板会从一侧遮掉半个屏幕，先把画面收进看得见的那一条。
                          宽度按百分比而不是写死 50%：各校黑板推开的幅度不一样。 -->
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="半屏模式" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                         <ComboBox Grid.Column="1" SelectedIndex="{Binding DisplayRegionIndex}" FontSize="13"
@@ -623,13 +765,14 @@
                             <ComboBoxItem Content="左半屏"/>
                             <ComboBoxItem Content="右半屏"/>
                         </ComboBox>
+                        <CheckBox Grid.Column="2" IsChecked="{Binding HalfScreenQuickToggle}" FontSize="13"
+                                  Margin="20,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock Classes="icon" Text="{ci:LI Hand}" FontSize="12"/>
+                                <TextBlock Text="点屏幕快速切换（连点七下）" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </CheckBox>
                     </Grid>
-                    <CheckBox IsChecked="{Binding HalfScreenQuickToggle}" FontSize="14">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
-                            <TextBlock Classes="icon" Text="{ci:LI Hand}" FontSize="13"/>
-                            <TextBlock Text="点屏幕快速切换半屏（连点七下）" FontSize="14" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </CheckBox>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
                           IsVisible="{Binding IsHalfScreen}">
                         <TextBlock Grid.Column="0" Text="可见宽度" VerticalAlignment="Center"
@@ -641,32 +784,37 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="40"
                                    TextAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
-                    <!-- 背景总开关：开了才启用下面这一整组（背景图 + 玻璃 + 背景主题），
-                         此时上面那项「主题」整项失效、由下面「背景主题」说了算 -->
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                        <TextBlock Grid.Column="0" Text="自定义背景" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <CheckBox Grid.Column="1" FontSize="13"
-                                  IsChecked="{Binding BackgroundEnabled}" HorizontalAlignment="Left"/>
-                    </Grid>
-                    <CheckBox Content="玻璃自动降级" IsChecked="{Binding AutoGlassFallback, Mode=TwoWay}"
-                              IsEnabled="{Binding BackgroundEnabled}"/>
-                    <TextBlock Text="负载持续偏高时先降低液态玻璃清晰度，再依次切换磨砂、半透明；负载恢复后自动回到原档位。"
-                               FontSize="11" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                    <TextBlock Text="当前液态玻璃为较低清晰度" IsVisible="{Binding IsGlassResolutionReduced}"
-                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    <!-- 开关关着时整组同时压暗：光靠 IsEnabled 只能让下拉、按钮变灰，
-                         几行说明文字因为各自写了 Foreground，不会跟着变，看着像还能调 -->
-                    <Expander HorizontalAlignment="Stretch"
-                              IsExpanded="{Binding IsBackgroundSectionExpanded, Mode=TwoWay}"
-                              IsEnabled="{Binding BackgroundEnabled}"
-                              Opacity="{Binding BackgroundSectionOpacity}">
-                        <Expander.Header>
-                            <TextBlock Text="背景设置" FontSize="13"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        </Expander.Header>
-                        <StackPanel Spacing="8">
+                    <!-- 自定义背景：标题行 + 箭头，展开内容用卡片包住（与显示开关同一风格） -->
+                    <StackPanel Orientation="Horizontal" Spacing="2">
+                        <CheckBox IsChecked="{Binding BackgroundEnabled}" FontSize="14">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock Classes="icon" Text="{ci:LI Image}" FontSize="13"/>
+                                <TextBlock Text="自定义背景" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <Button Tag="background" Click="ToggleSection_Click" Cursor="Hand"
+                                Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="10,4"
+                                VerticalAlignment="Center">
+                            <Panel>
+                                <TextBlock Classes="icon" Text="{ci:LI ChevronDown}" FontSize="18"
+                                           IsVisible="{Binding !IsBackgroundSectionExpanded}"/>
+                                <TextBlock Classes="icon" Text="{ci:LI ChevronUp}" FontSize="18"
+                                           IsVisible="{Binding IsBackgroundSectionExpanded}"/>
+                            </Panel>
+                        </Button>
+                    </StackPanel>
+                    <Border Margin="0,2,0,4" Padding="14,10" CornerRadius="6"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            Opacity="{Binding BackgroundSectionOpacity}"
+                            IsVisible="{Binding IsBackgroundSectionExpanded}">
+                        <StackPanel Spacing="8" IsEnabled="{Binding BackgroundEnabled}">
+                            <TextBlock Text="当前液态玻璃为较低清晰度" IsVisible="{Binding IsGlassResolutionReduced}"
+                                       FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                                 <TextBlock Grid.Column="0" Text="背景主题" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
@@ -720,8 +868,8 @@
                                 <TextBlock Grid.Column="2" Text="{Binding BackgroundDimText}" FontSize="12"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="60" TextAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                <TextBlock Grid.Column="0" Text="◯◯玻璃" VerticalAlignment="Center"
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" MinHeight="30">
+                                <TextBlock Grid.Column="0" Text="◯◯玻璃" VerticalAlignment="Center" LineHeight="18"
                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                                 <ComboBox Grid.Column="1" SelectedIndex="{Binding GlassModeIndex, Mode=TwoWay}" FontSize="13"
                                           MinWidth="150" HorizontalAlignment="Left">
@@ -730,7 +878,14 @@
                                     <ComboBoxItem Content="{x:Static models:GlassModeNames.Frosted}"/>
                                     <ComboBoxItem Content="{x:Static models:GlassModeNames.Liquid}"/>
                                 </ComboBox>
+                                <CheckBox Grid.Column="2" Content="玻璃自动降级" FontSize="13" Margin="20,0,0,0"
+                                          IsChecked="{Binding AutoGlassFallback, Mode=TwoWay}"
+                                          IsEnabled="{Binding BackgroundEnabled}"
+                                          HorizontalAlignment="Left" VerticalAlignment="Center"/>
                             </Grid>
+                            <TextBlock Text="负载持续偏高时先降低液态玻璃清晰度，再依次切换磨砂、半透明；负载恢复后自动回到原档位。"
+                                       FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
                                   IsVisible="{Binding IsOpacityRowVisible}">
                                 <TextBlock Grid.Column="0" Text="不透明度" VerticalAlignment="Center"
@@ -768,8 +923,8 @@
                                 <TextBlock Grid.Column="2" Text="{Binding GlassFrostText}" FontSize="12"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="60" TextAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
-                        </StackPanel>
-                    </Expander>
+                                                </StackPanel>
+                    </Border>
                     <StackPanel Spacing="4">
                         <Button Content="导出显示诊断" Click="ExportDiagnostics_Click" HorizontalAlignment="Left"/>
                         <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
@@ -779,7 +934,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI Clock}" FontSize="13"/>
                             <TextBlock Text="翻页时钟" FontSize="14" VerticalAlignment="Center"/>
-                            <TextBlock Text="#14" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
+                            <TextBlock Text="PR#14" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
                                        TextDecorations="Underline"
                                        Tag="https://github.com/Human-air/BigScreenClock-For-ClassIsLand2.0/pull/14"
                                        Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
@@ -912,29 +1067,37 @@
                             </cp:ColorPicker.Content>
                         </cp:ColorPicker>
                     </Grid>
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                        <TextBlock Grid.Column="0" Text="降水提醒颜色" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <TextBlock Grid.Column="1" Text="{Binding RainColorHex}" FontSize="12"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                        <cp:ColorPicker Grid.Column="2" Color="{Binding RainColorValue}"
-                                        IsAccentColorsVisible="False" Width="90" Height="28"
-                                        HorizontalAlignment="Right">
-                            <cp:ColorPicker.Content>
-                                <Border Background="{Binding RainColorBrush}" CornerRadius="3"
-                                        BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}" BorderThickness="1"/>
-                            </cp:ColorPicker.Content>
-                        </cp:ColorPicker>
-                    </Grid>
+
                 </StackPanel>
                 </Border>
+                    <Border IsVisible="{Binding IsAppearanceLocked}"
+                        Background="#42000000" CornerRadius="4">
+                            <!-- 居中浮起的小卡片；外层只是半透明蒙版，不做模糊，省得每帧重绘 -->
+                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="20,14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    BoxShadow="0 4 16 0 #66000000">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Classes="icon" Text="{ci:LI Lock}" FontSize="22" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <TextBlock Text="此板块受密码保护" FontSize="13"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <Button Content="解锁" Click="UnlockSettings_Click" Padding="18,4" CornerRadius="6"
+                                            HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                    </Border>
+</Grid>
 
-                <!-- 飞书推送 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+<!-- 飞书推送 -->
+                <Grid>
+<Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="14,12">
+                        BorderThickness="1" CornerRadius="4" Padding="14,12"
+                        IsEnabled="{Binding IsNotifyEditable}">
                 <StackPanel Spacing="8">
+
                     <!-- 标题行可点：展开状态独立于推送开关，重启后保持 -->
                     <Button Click="FeishuHeader_Click" Background="Transparent" BorderThickness="0" Padding="0"
                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Cursor="Hand">
@@ -945,7 +1108,7 @@
                                 <TextBlock Text="飞书推送" FontSize="17" FontWeight="Bold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                            VerticalAlignment="Center"/>
-                                <TextBlock Text="#4" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
+                                <TextBlock Text="PR#4" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
                                            TextDecorations="Underline"
                                            Tag="https://github.com/Human-air/BigScreenClock-For-ClassIsLand2.0/pull/4"
                                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
@@ -1045,6 +1208,25 @@
                     </StackPanel>
                 </StackPanel>
                 </Border>
+                    <Border IsVisible="{Binding IsNotifyLocked}"
+                        Background="#42000000" CornerRadius="4">
+                            <!-- 居中浮起的小卡片；外层只是半透明蒙版，不做模糊，省得每帧重绘 -->
+                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="20,14"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    BoxShadow="0 4 16 0 #66000000">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Classes="icon" Text="{ci:LI Lock}" FontSize="22" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <TextBlock Text="此板块受密码保护" FontSize="13"
+                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                               HorizontalAlignment="Center"/>
+                                    <Button Content="解锁" Click="UnlockSettings_Click" Padding="18,4" CornerRadius="6"
+                                            HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                    </Border>
+</Grid>
 
                 <!-- 规则说明 -->
                 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
@@ -1072,11 +1254,19 @@
                         <TextBlock Grid.Column="1" Text="免责声明：音量记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
                                    FontSize="12" Foreground="#d97706" TextWrapping="Wrap"/>
                     </Grid>
+
                 </StackPanel>
                 </Border>
 
+                </StackPanel>
+                <!-- 页脚致谢：无底小字，居中 -->
+                <TextBlock Text="感谢所有问题提出者与PR贡献者对「大屏时钟」插件的支持"
+                           FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,12"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
+
             </StackPanel>
         </ScrollViewer>
+        </Border>
 
         <!-- ===== 右栏：实时预览（置顶不滚动）+ 进入全屏时钟 =====
              预览不是照着重画的小样，而是把大屏那面墙（ClockSurface）本身等比缩进这个框里：

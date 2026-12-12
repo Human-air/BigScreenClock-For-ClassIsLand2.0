@@ -14,6 +14,9 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ClassIsland.Core.Abstractions.Controls;
+using ClassIsland.Core.Abstractions.Services.Management;
+using ClassIsland.Shared;
+using ClassIsland.Shared.Enums;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Enums.SettingsWindow;
 using EveningSelfStudyClock.Helpers;
@@ -944,9 +947,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         OnPropertyChanged(nameof(NoiseTitleColorValue));
         OnPropertyChanged(nameof(NoiseTitleColorBrush));
         OnPropertyChanged(nameof(NoiseTitleColorHex));
-        OnPropertyChanged(nameof(RainColorValue));
-        OnPropertyChanged(nameof(RainColorBrush));
-        OnPropertyChanged(nameof(RainColorHex));
     }
 
     // 滑块绑定需要 double
@@ -1769,6 +1769,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             case "camera":
                 IsCameraSectionExpanded = !IsCameraSectionExpanded;
                 break;
+            case "background":
+                IsBackgroundSectionExpanded = !IsBackgroundSectionExpanded;
+                break;
         }
     }
 
@@ -1901,6 +1904,302 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         }
     }
 
+    // ===== 设置访问保护：插件自己的密码 + 可选的 CI 管理密码 =====
+
+    private bool _settingsUnlocked;
+    private string _newPassword = "";
+    private string _confirmPassword = "";
+    private string _passwordStatus = "";
+
+    private static IManagementService? Management =>
+        Plugin.ServiceProvider?.GetService<IManagementService>() ?? IAppHost.TryGetService<IManagementService>();
+
+    /// <summary>CI 里配了管理密码（用户或管理员任一）。</summary>
+    public bool NeedsManagementPassword => ComputeNeedsManagementPassword();
+
+    public bool HasSettingsPassword => SettingsPassword.IsSet(_settings.SettingsPasswordHash);
+
+    public string PasswordStatusText => HasSettingsPassword
+        ? "已设置密码：勾选的板块在解锁前只读"
+        : "未设置密码：任何板块都不会被锁";
+
+    public string PasswordActionStatus
+    {
+        get => _passwordStatus;
+        private set { _passwordStatus = value; OnPropertyChanged(nameof(PasswordActionStatus)); }
+    }
+
+    public string NewPassword
+    {
+        get => _newPassword;
+        set { _newPassword = value; OnPropertyChanged(nameof(NewPassword)); }
+    }
+
+    public string ConfirmPassword
+    {
+        get => _confirmPassword;
+        set { _confirmPassword = value; OnPropertyChanged(nameof(ConfirmPassword)); }
+    }
+
+    public bool ProtectShowSwitches
+    {
+        get => HasFlag(SettingsSection.ShowSwitches);
+        set => SetFlag(SettingsSection.ShowSwitches, value);
+    }
+
+    public bool ProtectRecordParams
+    {
+        get => HasFlag(SettingsSection.RecordParams);
+        set => SetFlag(SettingsSection.RecordParams, value);
+    }
+
+    public bool ProtectAppearance
+    {
+        get => HasFlag(SettingsSection.Appearance);
+        set => SetFlag(SettingsSection.Appearance, value);
+    }
+
+    public bool ProtectNotify
+    {
+        get => HasFlag(SettingsSection.Notify);
+        set => SetFlag(SettingsSection.Notify, value);
+    }
+
+    public bool ProtectMigration
+    {
+        get => HasFlag(SettingsSection.Migration);
+        set => SetFlag(SettingsSection.Migration, value);
+    }
+
+    public bool IsShowSwitchesEditable => !IsSectionLocked(SettingsSection.ShowSwitches);
+    public bool IsRecordParamsEditable => !IsSectionLocked(SettingsSection.RecordParams);
+    public bool IsAppearanceEditable => !IsSectionLocked(SettingsSection.Appearance);
+    public bool IsNotifyEditable => !IsSectionLocked(SettingsSection.Notify);
+    public bool IsMigrationEditable => true;   // 设置迁移不开放上锁
+
+    public bool IsShowSwitchesLocked => IsSectionLocked(SettingsSection.ShowSwitches);
+    public bool IsRecordParamsLocked => IsSectionLocked(SettingsSection.RecordParams);
+    public bool IsAppearanceLocked => IsSectionLocked(SettingsSection.Appearance);
+    public bool IsNotifyLocked => IsSectionLocked(SettingsSection.Notify);
+    public bool IsMigrationLocked => false;
+
+    /// <summary>用 CI 管理密码解锁时要求的等级：0=用户，1=管理员。</summary>
+    public int ManagementPasswordLevelIndex
+    {
+        get => _settings.ManagementPasswordLevel;
+        set
+        {
+            if (_settings.ManagementPasswordLevel == value) return;
+            _settings.ManagementPasswordLevel = value;
+            OnPropertyChanged(nameof(ManagementPasswordLevelIndex));
+            Plugin.SaveSettings();
+        }
+    }
+
+    /// <summary>有任何一个勾选的板块正被锁着（决定顶部锁条显不显示）。</summary>
+    public bool IsAnySectionLocked =>
+        IsSectionLocked(SettingsSection.ShowSwitches) || IsSectionLocked(SettingsSection.RecordParams)
+        || IsSectionLocked(SettingsSection.Appearance) || IsSectionLocked(SettingsSection.Notify);
+
+    public string SettingsLockHint => "部分设置受密码保护，解锁后才能修改";
+
+    /// <summary>是否也接受 ClassIsland 集控的管理密码。</summary>
+    public bool LockWithManagementPassword
+    {
+        get => _settings.LockWithManagementPassword;
+        set
+        {
+            if (_settings.LockWithManagementPassword == value) return;
+            _settings.LockWithManagementPassword = value;
+            OnPropertyChanged(nameof(LockWithManagementPassword));
+            RaiseLockStateChanged();
+        }
+    }
+
+    public string ManagementPasswordHint => NeedsManagementPassword
+        ? "ClassIsland 已设置管理密码，勾选后可用它解锁"
+        : "ClassIsland 还没设置管理密码：先在「集控 → 密码保护设置」里设置认证方式";
+
+    private SettingsSection Mask => (SettingsSection)_settings.ProtectedSections;
+
+    private bool HasFlag(SettingsSection section) => (Mask & section) == section;
+
+    private void SetFlag(SettingsSection section, bool on)
+    {
+        var mask = Mask;
+        mask = on ? mask | section : mask & ~section;
+        _settings.ProtectedSections = (int)mask;
+        OnPropertyChanged(nameof(ProtectShowSwitches));
+        OnPropertyChanged(nameof(ProtectRecordParams));
+        OnPropertyChanged(nameof(ProtectAppearance));
+        OnPropertyChanged(nameof(ProtectNotify));
+        OnPropertyChanged(nameof(ProtectMigration));
+        RaiseLockStateChanged();
+        Plugin.SaveSettings();
+    }
+
+    /// <summary>
+    /// 某个板块此刻是否被锁：勾了、还没解锁，并且存在至少一种可用的解锁方式
+    /// （设了插件密码，或勾了 CI 密码且 CI 真的有密码）。三者缺一都不锁，避免锁死。
+    /// </summary>
+    private bool IsSectionLocked(SettingsSection section)
+    {
+        if (!HasFlag(section) || _settingsUnlocked) return false;
+        return HasSettingsPassword || (_settings.LockWithManagementPassword && NeedsManagementPassword);
+    }
+
+    private void RaiseLockStateChanged()
+    {
+        OnPropertyChanged(nameof(HasSettingsPassword));
+        OnPropertyChanged(nameof(PasswordStatusText));
+        OnPropertyChanged(nameof(IsShowSwitchesEditable));
+        OnPropertyChanged(nameof(IsRecordParamsEditable));
+        OnPropertyChanged(nameof(IsAppearanceEditable));
+        OnPropertyChanged(nameof(IsNotifyEditable));
+        OnPropertyChanged(nameof(IsMigrationEditable));
+        OnPropertyChanged(nameof(IsShowSwitchesLocked));
+        OnPropertyChanged(nameof(IsRecordParamsLocked));
+        OnPropertyChanged(nameof(IsAppearanceLocked));
+        OnPropertyChanged(nameof(IsNotifyLocked));
+        OnPropertyChanged(nameof(IsMigrationLocked));
+        OnPropertyChanged(nameof(IsAnySectionLocked));
+    }
+
+    private static bool ComputeNeedsManagementPassword()
+    {
+        try
+        {
+            // 不能用 IsManagementEnabled 判断：本地集控模式下它是 false，但密码保护仍然生效
+            var cfg = Management?.CredentialConfig;
+            if (cfg is null) return false;
+            return !string.IsNullOrWhiteSpace(cfg.AdminCredential)
+                || !string.IsNullOrWhiteSpace(cfg.UserCredential);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>点「解锁」：有插件密码就用插件密码，否则走 CI 的授权流程。</summary>
+    private async void UnlockSettings_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (HasSettingsPassword)
+            {
+                if (!await PromptPluginPasswordAsync("请输入设置密码解锁")) return;
+                _settingsUnlocked = true;
+                RaiseLockStateChanged();
+                PasswordActionStatus = "已解锁，本次运行内不再询问";
+                return;
+            }
+
+            if (!_settings.LockWithManagementPassword || !NeedsManagementPassword) return;
+            var mgmt = Management;
+            if (mgmt is null) return;
+            // 用设置里选的等级：0=用户认证，1=管理员认证（管理员凭据为空时 CI 自己回退到用户凭据）
+            var level = _settings.ManagementPasswordLevel == 1 ? AuthorizeLevel.Admin : AuthorizeLevel.User;
+            if (!await mgmt.AuthorizeByLevel(level).ConfigureAwait(true)) return;
+
+            _settingsUnlocked = true;
+            RaiseLockStateChanged();
+            PasswordActionStatus = "已解锁，本次运行内不再询问";
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[Settings] 解锁失败: {ex}");
+        }
+    }
+
+    /// <summary>弹插件密码窗校验，最多试 3 次。</summary>
+    private async Task<bool> PromptPluginPasswordAsync(string prompt)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return false;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            var window = new PasswordPromptWindow(attempt == 0 ? prompt : "密码不对，再试一次");
+            var confirmed = await window.ShowDialog<bool>(owner);
+            if (!confirmed) return false;
+            if (SettingsPassword.Verify(window.Password, _settings.SettingsPasswordHash, _settings.SettingsPasswordSalt))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>还没有密码时：直接用界面上两个输入框设置。</summary>
+    private void SavePassword_Click(object? sender, RoutedEventArgs e)
+    {
+        if (HasSettingsPassword)
+        {
+            PasswordActionStatus = "已设置密码，请用「修改密码」";
+            return;
+        }
+        if (NewPassword.Length < SettingsPassword.MinLength)
+        {
+            PasswordActionStatus = $"密码至少 {SettingsPassword.MinLength} 位";
+            return;
+        }
+        if (NewPassword != ConfirmPassword)
+        {
+            PasswordActionStatus = "两次输入的密码不一致";
+            return;
+        }
+
+        var (hash, salt) = SettingsPassword.Create(NewPassword);
+        _settings.SettingsPasswordHash = hash;
+        _settings.SettingsPasswordSalt = salt;
+        NewPassword = "";
+        ConfirmPassword = "";
+        Plugin.SaveSettings();
+        RaiseLockStateChanged();
+        PasswordActionStatus = "密码已保存";
+    }
+
+    /// <summary>已设密码时改密码：先验原密码，再弹新密码窗，界面上不留输入框。</summary>
+    private async void ChangePassword_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!HasSettingsPassword) return;
+        if (!await PromptPluginPasswordAsync("修改密码前先输入当前密码"))
+        {
+            PasswordActionStatus = "原密码校验失败，密码未修改";
+            return;
+        }
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+
+        var window = new NewPasswordWindow();
+        if (await window.ShowDialog<bool>(owner) != true) return;
+
+        var (hash, salt) = SettingsPassword.Create(window.NewPassword);
+        _settings.SettingsPasswordHash = hash;
+        _settings.SettingsPasswordSalt = salt;
+        Plugin.SaveSettings();
+        RaiseLockStateChanged();
+        PasswordActionStatus = "密码已修改";
+    }
+
+    private async void ClearPassword_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!HasSettingsPassword) return;
+        if (!await PromptPluginPasswordAsync("清除密码前先输入当前密码"))
+        {
+            PasswordActionStatus = "当前密码校验失败，密码未清除";
+            return;
+        }
+
+        _settings.SettingsPasswordHash = "";
+        _settings.SettingsPasswordSalt = "";
+        _settings.ProtectedSections = 0;
+        Plugin.SaveSettings();
+        RaiseLockStateChanged();
+        OnPropertyChanged(nameof(ProtectShowSwitches));
+        OnPropertyChanged(nameof(ProtectRecordParams));
+        OnPropertyChanged(nameof(ProtectAppearance));
+        OnPropertyChanged(nameof(ProtectNotify));
+        OnPropertyChanged(nameof(ProtectMigration));
+        PasswordActionStatus = "密码已清除，所有板块恢复可编辑";
+    }
+
     /// <summary>「摄像头使用中」那一条的字号。范围就是「默认 ~ 天气提醒字号」。</summary>
     public double CameraAlertFontSize
     {
@@ -1980,18 +2279,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     // ColorPicker 的 Color 属性是 Avalonia.Media.Color（默认 TwoWay），
     // 这里把它与 PluginSettings 的 hex string 互相转换；Color.ToString() 输出 #AARRGGBB，Color.Parse 可读回。
-
-    public Color RainColorValue
-    {
-        get => DisplayColor(_settings.RainColor);
-        set
-        {
-            _settings.RainColor = value.ToString();
-            OnPropertyChanged(nameof(RainColorValue));
-            OnPropertyChanged(nameof(RainColorBrush));
-            OnPropertyChanged(nameof(RainColorHex));
-        }
-    }
 
     /// <summary>色块上显示的值（就是设置里存的那个；解析不了就按黑色显示）。</summary>
     private static Color DisplayColor(string hex)
@@ -2073,8 +2360,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public string NoiseTitleColorHex => ToHexRgb(NoiseTitleColorValue);
 
     /// <summary>降水提醒色：预览里的降雨行与设置页色块都用它。</summary>
-    public IBrush RainColorBrush => new SolidColorBrush(RainColorValue);
-    public string RainColorHex => ToHexRgb(RainColorValue);
 
     /// <summary>Color → #RRGGBB（去掉 alpha，设置界面显示友好）。</summary>
     private static string ToHexRgb(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
