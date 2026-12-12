@@ -73,12 +73,36 @@
              CI 的页面标题也就固定靠左，左距 12 与这里的 12 对齐）。 -->
         <!-- 左栏包一层圆角：卡片滚到顶部/底部时跟着圆角收边，和右侧更新说明的圆角一致 -->
         <Border Grid.Column="0" CornerRadius="8" ClipToBounds="True" Background="Transparent">
-        <ScrollViewer x:Name="SettingsScroll" Padding="0,0,12,0">
+                <Grid RowDefinitions="Auto,*">
+            <!-- 快捷跳转：点一下滚到对应板块，设置太多时不用一路拖 -->
+            <WrapPanel Grid.Row="0" Margin="0,8,12,6">
+                <TextBlock Text="快捷跳转" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,4"
+                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                <Button Content="显示开关" Tag="SectionShowSwitches" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="触发课程" Tag="SectionTriggerCourse" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="运行" Tag="SectionRun" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="音量检测" Tag="SectionVolume" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="记录参数" Tag="SectionRecordParams" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="设置迁移" Tag="SectionMigration" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="访问保护" Tag="SectionProtection" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="外观" Tag="SectionAppearance" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+                <Button Content="飞书推送" Tag="SectionFeishu" Click="JumpToSection_Click"
+                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
+            </WrapPanel>
+            <ScrollViewer Grid.Row="1" x:Name="SettingsScroll" Padding="0,0,12,0">
             <StackPanel Spacing="12" Margin="0,8,0,8">
                 <StackPanel Spacing="12">
 
                 <!-- 功能开关 -->
-                <Grid>
+                <Grid x:Name="SectionShowSwitches">
 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12"
@@ -347,7 +371,7 @@
 </Grid>
 
                 <!-- 目标课程 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                <Border x:Name="SectionTriggerCourse" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12">
                 <StackPanel Spacing="8">
@@ -392,7 +416,7 @@
                 </Border>
 
                 <!-- 运行 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                <Border x:Name="SectionRun" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12">
                 <StackPanel Spacing="8">
@@ -425,7 +449,7 @@
                 </Border>
 
                 <!-- 音量检测 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                <Border x:Name="SectionVolume" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12">
                 <StackPanel Spacing="8">
@@ -477,7 +501,7 @@
                 </Border>
 
 <!-- 记录参数 -->
-                <Grid>
+                <Grid x:Name="SectionRecordParams">
 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12"
@@ -500,8 +524,6 @@
                             <ComboBoxItem Content="新算法（V3）"/>
                         </ComboBox>
                     </Grid>
-                    <TextBlock Text="{Binding NoiseAlgorithmDescription}" TextWrapping="Wrap" FontSize="11"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                     <CheckBox Content="上传我的算法选择，帮助开发者了解新算法是否被认可"
                               IsChecked="{Binding ShareAlgorithmChoice, Mode=TwoWay}" FontSize="13"/>
                     <TextBlock Text="仅上传所选项和插件版本，每次启动 ClassIsland 上传一次。"
@@ -600,6 +622,30 @@
                                    Text="测试完记得关闭本开关；记录时长/大小达不到上面设定的日志会在停止记录后自动删除，旧日志按天数清理"
                                    FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                     </Grid>
+
+                    <!-- 规则说明：并进记录参数这一块；标题 15px —— 比板块大标题 17 小一号，
+                         又比「自定义背景」那种 14px 的小标题大 -->
+                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
+                        <TextBlock Classes="icon" Text="{ci:LI ScrollText}" FontSize="15"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                        <TextBlock Text="{Binding RecordRulesHeader}" FontSize="15" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <TextBlock Text="• 一段噪音累计满「起算底线」（默认 1 秒），段结束时结算一次；未达到底线的短段不计数"
+                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="• 一段内音量短暂回落到安静/良好（不超过「回落窗口」，默认 5 秒）又重新吵起，仍并成一次"
+                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding NoisyPromotionRuleText}"
+                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="• 开启「上课初期保护」后，上课开始后前 N 分钟不计数"
+                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" Margin="0,6,0,0">
+                        <TextBlock Classes="icon" Text="{ci:LI TriangleAlert}" FontSize="13"
+                                   Foreground="#d97706"/>
+                        <TextBlock Grid.Column="1" Text="免责声明：音量记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
+                                   FontSize="12" Foreground="#d97706" TextWrapping="Wrap"/>
+                    </Grid>
                 </StackPanel>
                 </Border>
                     <Border IsVisible="{Binding IsRecordParamsLocked}"
@@ -623,7 +669,7 @@
 </Grid>
 
 <!-- 设置迁移（独立于外观） -->
-                <Grid>
+                <Grid x:Name="SectionMigration">
 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12"
@@ -663,7 +709,7 @@
 </Grid>
 
                 <!-- 访问保护：插件自己的密码；可单独勾选要锁的板块，也可选接受 CI 管理密码 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                <Border x:Name="SectionProtection" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12">
                 <StackPanel Spacing="8">
@@ -700,8 +746,6 @@
 
                     <TextBlock Text="{Binding PasswordActionStatus}" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                    <TextBlock Text="勾选需要密码才能修改的板块（默认一个都不勾）：" FontSize="12"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <WrapPanel>
                         <CheckBox IsChecked="{Binding ProtectShowSwitches}" IsEnabled="{Binding HasSettingsPassword}"
                                   FontSize="13" Content="显示开关" Margin="0,0,16,0"/>
@@ -729,7 +773,7 @@
                 </Border>
 
 <!-- 外观 -->
-                <Grid>
+                <Grid x:Name="SectionAppearance">
 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12"
@@ -1091,7 +1135,7 @@
 </Grid>
 
 <!-- 飞书推送 -->
-                <Grid>
+                <Grid x:Name="SectionFeishu">
 <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1" CornerRadius="4" Padding="14,12"
@@ -1228,36 +1272,7 @@
                     </Border>
 </Grid>
 
-                <!-- 规则说明 -->
-                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                        BorderThickness="1" CornerRadius="4" Padding="14,12">
-                <StackPanel Spacing="4">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                        <TextBlock Classes="icon" Text="{ci:LI ScrollText}" FontSize="17"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="{Binding RecordRulesHeader}" FontSize="17" FontWeight="Bold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                   VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock Text="• 一段噪音累计满「起算底线」（默认 1 秒），段结束时结算一次；未达到底线的短段不计数"
-                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                    <TextBlock Text="• 一段内音量短暂回落到安静/良好（不超过「回落窗口」，默认 5 秒）又重新吵起，仍并成一次"
-                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                    <TextBlock Text="{Binding NoisyPromotionRuleText}"
-                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                    <TextBlock Text="• 开启「上课初期保护」后，上课开始后前 N 分钟不计数"
-                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5" Margin="0,6,0,0">
-                        <TextBlock Classes="icon" Text="{ci:LI TriangleAlert}" FontSize="13"
-                                   Foreground="#d97706"/>
-                        <TextBlock Grid.Column="1" Text="免责声明：音量记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
-                                   FontSize="12" Foreground="#d97706" TextWrapping="Wrap"/>
-                    </Grid>
-
-                </StackPanel>
-                </Border>
-
+                
                 </StackPanel>
                 <!-- 页脚致谢：无底小字，居中 -->
                 <TextBlock Text="感谢所有问题提出者与PR贡献者对「大屏时钟」插件的支持"
@@ -1266,6 +1281,7 @@
 
             </StackPanel>
         </ScrollViewer>
+        </Grid>
         </Border>
 
         <!-- ===== 右栏：实时预览（置顶不滚动）+ 进入全屏时钟 =====

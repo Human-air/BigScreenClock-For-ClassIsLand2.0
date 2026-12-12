@@ -249,7 +249,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         OnPropertyChanged(nameof(AlgorithmChoiceIsV3));
         OnPropertyChanged(nameof(AlgorithmChoiceIsV2));
         OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
-        OnPropertyChanged(nameof(NoiseAlgorithmDescription));
         OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
         OnPropertyChanged(nameof(NoisyPromotionRuleText));
     }
@@ -339,7 +338,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         else if (e.PropertyName is nameof(PluginSettings.NoiseAlgorithmVersion))
         {
             OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
-            OnPropertyChanged(nameof(NoiseAlgorithmDescription));
             OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
             OnPropertyChanged(nameof(NoisyPromotionRuleText));
             return;
@@ -1519,7 +1517,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             else if (version == 2)
                 _settings.V3ChosenAtUtc = "";
             OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
-            OnPropertyChanged(nameof(NoiseAlgorithmDescription));
             OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
             OnPropertyChanged(nameof(RecordRulesHeader));
             OnPropertyChanged(nameof(ShowSatisfactionPrompt));
@@ -1552,9 +1549,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         NotifyPromptPanel();
     }
 
-    public string NoiseAlgorithmDescription => _settings.NoiseAlgorithmVersion == 2
-        ? "V2：按整段吵闹时间占比，吵闹占一半及以上记为吵闹，长时间的一般会稀释前面的吵闹。"
-        : "V3：连续吵闹或最近 10 秒内累计吵闹达到设定时长即记为吵闹，锁定后延长一般时间不降级。";
 
     public double NoisyContinuousSeconds
     {
@@ -1990,6 +1984,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         set
         {
             if (_settings.ManagementPasswordLevel == value) return;
+            if (HasSettingsPassword && !_settingsUnlocked)
+            {
+                PasswordActionStatus = "请先点上面的「解锁」输入密码，再改这个设置";
+                OnPropertyChanged(nameof(ManagementPasswordLevelIndex));   // 弹回原值
+                return;
+            }
             _settings.ManagementPasswordLevel = value;
             OnPropertyChanged(nameof(ManagementPasswordLevelIndex));
             Plugin.SaveSettings();
@@ -2010,6 +2010,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         set
         {
             if (_settings.LockWithManagementPassword == value) return;
+            if (HasSettingsPassword && !_settingsUnlocked)
+            {
+                PasswordActionStatus = "请先点上面的「解锁」输入密码，再改这个设置";
+                OnPropertyChanged(nameof(LockWithManagementPassword));   // 弹回原值
+                return;
+            }
             _settings.LockWithManagementPassword = value;
             OnPropertyChanged(nameof(LockWithManagementPassword));
             RaiseLockStateChanged();
@@ -2026,16 +2032,31 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void SetFlag(SettingsSection section, bool on)
     {
+        // 设了密码又还没解锁：一律不许改。否则不用密码就能把上锁的板块取消掉，
+        // 「要密码才能改设置」就形同虚设了。
+        if (HasSettingsPassword && !_settingsUnlocked)
+        {
+            PasswordActionStatus = "请先点上面的「解锁」输入密码，再改这些勾选";
+            RaiseProtectChanged();   // 把勾选框弹回原值
+            return;
+        }
+
         var mask = Mask;
         mask = on ? mask | section : mask & ~section;
         _settings.ProtectedSections = (int)mask;
+        RaiseProtectChanged();
+        RaiseLockStateChanged();
+        Plugin.SaveSettings();
+    }
+
+    /// <summary>「要锁哪个板块」的几个勾选框一起通知（被拒绝时用来把勾选框弹回原值）。</summary>
+    private void RaiseProtectChanged()
+    {
         OnPropertyChanged(nameof(ProtectShowSwitches));
         OnPropertyChanged(nameof(ProtectRecordParams));
         OnPropertyChanged(nameof(ProtectAppearance));
         OnPropertyChanged(nameof(ProtectNotify));
         OnPropertyChanged(nameof(ProtectMigration));
-        RaiseLockStateChanged();
-        Plugin.SaveSettings();
     }
 
     /// <summary>
@@ -2575,6 +2596,21 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     }
 
     public new event PropertyChangedEventHandler? PropertyChanged;
+    /// <summary>顶部快捷跳转：把目标板块滚到设置区的正中间。</summary>
+    private void JumpToSection_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string name }) return;
+        var target = this.GetVisualDescendants().OfType<Control>()
+            .FirstOrDefault(c => c.Name == name);
+        if (target is null || SettingsScroll.Content is not Visual content) return;
+
+        // 目标在滚动内容里的位置（不含当前滚动偏移），让它中心对齐可视区中心
+        if (target.TranslatePoint(new Point(0, 0), content) is not { } origin) return;
+        var center = origin.Y + target.Bounds.Height / 2;
+        var offset = center - SettingsScroll.Viewport.Height / 2;
+        SettingsScroll.Offset = new Vector(0, Math.Max(0, offset));
+    }
+
     protected void OnPropertyChanged(string propertyName)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
