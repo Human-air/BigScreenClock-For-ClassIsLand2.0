@@ -108,6 +108,7 @@ public partial class ClockSurface : UserControl
         base.OnAttachedToVisualTree(e);
         HookSignals();
         ResumeVisualWork();
+        MaybeShowFlipClockIntro();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -267,6 +268,44 @@ public partial class ClockSurface : UserControl
 
     private void DismissGlassFallbackNotice_Click(object? sender, RoutedEventArgs e)
         => DismissGlassFallbackNotice();
+
+    // ===== 翻页时钟介绍：老用户升级上来时告诉他一声，别错过这个默认关闭的新样式 =====
+
+    /// <summary>
+    /// 大屏上第一次进来时显示一条介绍，只在「还没开翻页时钟 + 没点过我知道了」时出现。
+    /// 设置页预览里的这一份不显示（那不是给用户看提示的地方）。
+    /// </summary>
+    private void MaybeShowFlipClockIntro()
+    {
+        if (TopLevel.GetTopLevel(this) is not FullScreenClockWindow) return;
+        if (IsPreview) return;   // 快速设置面板里嵌的那份预览也不弹
+        if (Plugin.Settings is not { } settings) return;
+        if (settings.FlipClockEnabled || settings.FlipClockIntroDismissed) return;
+
+        FlipClockNotice.IsVisible = true;
+    }
+
+    private void EnableFlipClock_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Plugin.Settings is { } settings)
+        {
+            // 开启也算「看到过」：以后再关掉翻页时钟，不再重复弹这条
+            settings.FlipClockEnabled = true;
+            settings.FlipClockIntroDismissed = true;
+            Plugin.SaveSettings();
+        }
+        FlipClockNotice.IsVisible = false;
+    }
+
+    private void DismissFlipClockIntro_Click(object? sender, RoutedEventArgs e)
+    {
+        if (Plugin.Settings is { } settings)
+        {
+            settings.FlipClockIntroDismissed = true;
+            Plugin.SaveSettings();
+        }
+        FlipClockNotice.IsVisible = false;
+    }
 
     internal GlassMode EffectiveGlassMode => Backdrop.EffectiveGlassMode;
     internal (int Batches, int Panels) GlassBakeTotals => Backdrop.GlassBakeTotals;

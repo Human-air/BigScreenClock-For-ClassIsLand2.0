@@ -4,19 +4,22 @@
              x:Name="Root"
              FontFamily="{Binding ClockFontFamily, ElementName=Root}">
 
+    <!-- 牌板外框：比原来更方一点的圆角 + 两层投影，下沿稍重，像一块搁在桌面上的塑料牌。
+         投影不影响布局，所以放在牌板外面也不占宽度。 -->
     <Border x:Name="Card"
             Background="{Binding CardBackground, ElementName=Root}"
             BorderBrush="{Binding CardBorder, ElementName=Root}"
             BorderThickness="1.5"
-            CornerRadius="14"
-            Padding="12,6"
-            ClipToBounds="True">
-        <Grid>
-            <!-- 后层常驻牌：翻页时先留旧数字，上层新牌展开盖满后再换成新值。 -->
-            <Border x:Name="BackPlate"
-                    Background="{Binding PlateBackground, ElementName=Root}"
-                    CornerRadius="10"
-                    ClipToBounds="True">
+            CornerRadius="8"
+            Padding="12,5"
+            BoxShadow="0 6 16 0 #33000000, 0 2 3 0 #26000000">
+        <!-- 内凹牌面：上色更实的底板，四周被外框压住一圈边，牌面像陷在框里 -->
+        <Border x:Name="Well"
+                Background="{Binding PlateBackground, ElementName=Root}"
+                CornerRadius="5"
+                ClipToBounds="True">
+            <Panel>
+                <!-- 后层常驻牌：翻页时先留旧数字，上层新牌展开盖满后再换成新值。 -->
                 <TextBlock x:Name="BackText"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
@@ -28,24 +31,51 @@
                         </Transitions>
                     </TextBlock.Transitions>
                 </TextBlock>
-            </Border>
-            <!-- 上层翻入牌：新数字绕顶边从上往下展开，盖在后层旧牌上。 -->
-            <Border x:Name="FlapPlate"
-                    Background="{Binding FlapBackground, ElementName=Root}"
-                    CornerRadius="10"
-                    ClipToBounds="True"
-                    BoxShadow="0 4 12 0 #33000000"
-                    RenderTransformOrigin="0.5,0">
-                <TextBlock x:Name="FlapText"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center"
-                           FontWeight="Bold"/>
-            </Border>
-            <!-- 装饰中缝：保留实体翻页钟的上下半分界观感。 -->
-            <Border VerticalAlignment="Center"
-                    Height="1"
-                    Background="{Binding DividerBrush, ElementName=Root}"
-                    IsHitTestVisible="False"/>
-        </Grid>
+
+                <!-- 上层翻入牌：新数字绕顶边从上往下展开，盖在后层旧牌上。
+                     投影压在下方，翻动时牌沿带着一圈暗影往下落。 -->
+                <Border x:Name="FlapPlate"
+                        Background="{Binding FlapBackground, ElementName=Root}"
+                        CornerRadius="5,5,2,2"
+                        ClipToBounds="True"
+                        RenderTransformOrigin="0.5,0"
+                        BoxShadow="0 8 16 0 #59000000">
+                    <Panel>
+                        <TextBlock x:Name="FlapText"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   FontWeight="Bold"/>
+                        <!-- 牌沿亮线：翻动时前沿一条细白边，方向感全靠它 -->
+                        <Border VerticalAlignment="Bottom" Height="2"
+                                Background="{Binding FlapEdgeBrush, ElementName=Root}"
+                                BoxShadow="0 -4 8 0 #40000000"
+                                IsHitTestVisible="False"/>
+                    </Panel>
+                </Border>
+
+                <!-- 牌面内凹：牌板上沿压一道暗影，像牌面陷在框里，不是一张平面贴纸 -->
+                <Border VerticalAlignment="Top" Height="7" IsHitTestVisible="False">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                            <GradientStop Color="#38000000" Offset="0"/>
+                            <GradientStop Color="#00000000" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+
+                <!-- 牌面光泽：顶部高光 + 底部暗角，一层渐变盖住整张牌（含数字），
+                     数字仍是主体，只是多了一点塑料牌的反光 -->
+                <Border Background="{Binding SurfaceSheenBrush, ElementName=Root}"
+                        IsHitTestVisible="False"/>
+
+                <!-- 中缝：实体翻页钟上下两半的分界。上沿暗边 + 深槽 + 下沿亮边，
+                     始终压在翻动牌上面，翻的时候缝隙不消失，铰链感才立得住 -->
+                <StackPanel VerticalAlignment="Center" IsHitTestVisible="False">
+                    <Border Height="1" Background="{Binding SeamTopBrush, ElementName=Root}"/>
+                    <Border Height="3" Background="{Binding SeamBrush, ElementName=Root}"/>
+                    <Border Height="1" Background="{Binding SeamBottomBrush, ElementName=Root}"/>
+                </StackPanel>
+            </Panel>
+        </Border>
     </Border>
 </UserControl>

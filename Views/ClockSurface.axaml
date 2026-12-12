@@ -13,6 +13,15 @@
         <Style Selector="TextBlock.icon">
             <Setter Property="FontFamily" Value="{x:Static cis:AppBase.LucideIconsFontFamily}"/>
         </Style>
+        <!-- 翻牌质感那几层装饰色六位共用，统一从 VM 取一次；
+             省得每个 FlipDigit 实例重复写五遍同样的绑定 -->
+        <Style Selector="views|FlipDigit">
+            <Setter Property="SurfaceSheenBrush" Value="{Binding FlipSurfaceSheen}"/>
+            <Setter Property="SeamBrush" Value="{Binding FlipSeamBrush}"/>
+            <Setter Property="SeamTopBrush" Value="{Binding FlipSeamTopBrush}"/>
+            <Setter Property="SeamBottomBrush" Value="{Binding FlipSeamBottomBrush}"/>
+            <Setter Property="FlapEdgeBrush" Value="{Binding FlipFlapEdgeBrush}"/>
+        </Style>
     </UserControl.Styles>
 
     <!-- 大屏时钟的全部内容。独立成一个 UserControl 是为了让设置页的预览能直接放一份同样的布局：
@@ -439,12 +448,32 @@
                 <Border.IsVisible>
                     <MultiBinding Converter="{x:Static converters:BoolConverters.Or}">
                         <Binding Path="ShowReminderPanel"/>
+                        <Binding ElementName="FlipClockNotice" Path="IsVisible"/>
                         <Binding ElementName="GlassFallbackNotice" Path="IsVisible"/>
                         <Binding ElementName="FrameDropNotice" Path="IsVisible"/>
                     </MultiBinding>
                 </Border.IsVisible>
                 <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Spacing="8">
+                        <!-- 翻页时钟介绍：只在还没开翻页时钟、也没点过「我知道了」的大屏上出现一次。
+                             点「立即开启」当场切过去，不用再摸进设置页找开关。 -->
+                        <Grid x:Name="FlipClockNotice" IsVisible="False"
+                              ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Classes="icon" Text="{ci:LI Clock}" FontSize="18" VerticalAlignment="Center"
+                                       Foreground="{Binding Chrome.TextPrimary}"/>
+                            <TextBlock x:Name="FlipClockNoticeText"
+                                       Text="新增实体翻页时钟：每位数字一张牌板，秒数跳动时翻下来。"
+                                       Foreground="{Binding Chrome.TextPrimary}" TextWrapping="Wrap"
+                                       FontSize="14" VerticalAlignment="Center"/>
+                            <Button Grid.Column="2" x:Name="EnableFlipClockButton" Content="立即开启"
+                                    Click="EnableFlipClock_Click" ClickMode="Press"
+                                    Foreground="{Binding Chrome.ButtonForeground}" Background="{Binding Chrome.ButtonBackground}"
+                                    BorderThickness="0" Padding="10,3" FontSize="13" VerticalAlignment="Center"/>
+                            <Button Grid.Column="3" x:Name="DismissFlipClockNoticeButton" Content="我知道了"
+                                    Click="DismissFlipClockIntro_Click" ClickMode="Press"
+                                    Foreground="{Binding Chrome.ButtonForeground}" Background="{Binding Chrome.ButtonBackground}"
+                                    BorderThickness="0" Padding="10,3" FontSize="13" VerticalAlignment="Center"/>
+                        </Grid>
                         <Grid x:Name="GlassFallbackNotice" IsVisible="False" ColumnDefinitions="*,Auto" ColumnSpacing="6">
                             <TextBlock x:Name="GlassFallbackNoticeText" Foreground="{Binding Chrome.TextPrimary}"
                                        TextWrapping="Wrap" FontSize="15" VerticalAlignment="Center"/>

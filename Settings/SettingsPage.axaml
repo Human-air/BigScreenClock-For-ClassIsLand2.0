@@ -987,6 +987,29 @@
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                         </StackPanel>
                     </CheckBox>
+                    <!-- 翻页时钟说明卡：开关下面直接说清长什么样、什么场景用、性能兜底怎么处理，
+                         省得用户开完才发现不合适又退回来找 -->
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="12,10">
+                        <StackPanel Spacing="6">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Classes="icon" Text="{ci:LI Clock}" FontSize="13" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                                <TextBlock Text="实体翻牌样式" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+                            </StackPanel>
+                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="每位数字一块带中缝的牌板，顶部有高光、缝隙下有反光，秒数跳动时新牌从上方翻下来。字号、颜色、字体沿用上面的时钟设置，不另配一套颜色。"/>
+                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Text="适合教室大屏远距离观看。默认关闭，打开后原来的单行时钟仍然保留，随时可以关回来。"/>
+                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                       Text="低配设备翻页掉帧时会先降低玻璃清晰度，仍然掉帧则提示改用单行时钟，不会退出大屏。"/>
+                        </StackPanel>
+                    </Border>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="时钟字号" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
