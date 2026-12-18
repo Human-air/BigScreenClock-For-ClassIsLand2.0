@@ -496,6 +496,62 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     /// </summary>
     public bool FlipFadeBeforeFlip => _settings.BackgroundEnabled;
 
+    // ===== 实体翻牌质感：顶部高光、下半暗角、中缝深槽、翻动牌下缘亮线 =====
+
+    /// <summary>
+    /// 牌面光泽：一道盖住整张牌板的渐变——顶部一条高光（塑料牌受光），
+    /// 中间完全透明（数字最清楚），底部压一层很淡的暗角（下半牌受光少一点）。
+    /// 深浅主题各一版，浅色牌上高光更透、暗角更轻，深色牌反过来。
+    /// </summary>
+    public IBrush FlipSurfaceSheen => Chrome.IsLight ? FlipSheenLight : FlipSheenDark;
+
+    /// <summary>中缝深槽：实体翻页钟上下两半之间那条缝，比描边更实、永远比牌面暗。</summary>
+    public IBrush FlipSeamBrush => BlackOverlay(Chrome.IsLight ? (byte)0x40 : (byte)0x80);
+
+    /// <summary>缝上沿的暗边：让缝隙看着有深度，不是画上去的一条线。</summary>
+    public IBrush FlipSeamTopBrush => BlackOverlay(Chrome.IsLight ? (byte)0x22 : (byte)0x50);
+
+    /// <summary>缝下沿的亮边：实体钟下半牌的上棱会反光，这一道白线是「分体」的关键。</summary>
+    public IBrush FlipSeamBottomBrush => WhiteOverlay(Chrome.IsLight ? (byte)0xA6 : (byte)0x38);
+
+    /// <summary>翻动牌的下缘亮线：牌往下落时，前沿一条细亮边，翻动的方向才看得出来。</summary>
+    public IBrush FlipFlapEdgeBrush => WhiteOverlay(Chrome.IsLight ? (byte)0xA6 : (byte)0x44);
+
+    private static readonly IBrush FlipSheenLight = BuildSheen(true);
+    private static readonly IBrush FlipSheenDark = BuildSheen(false);
+
+    /// <summary>按明暗各生成一份牌面渐变（只建一次，六位数字共用）。</summary>
+    private static IBrush BuildSheen(bool light)
+    {
+        static GradientStop Stop(double offset, string argb) =>
+            new(Color.Parse(argb), offset);
+
+        return new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0.5, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0.5, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                light
+                    ? Stop(0, "#3AFFFFFF")
+                    : Stop(0, "#22FFFFFF"),
+                light
+                    ? Stop(0.16, "#0AFFFFFF")
+                    : Stop(0.16, "#00FFFFFF"),
+                Stop(0.80, "#00000000"),
+                light
+                    ? Stop(1, "#14000000")
+                    : Stop(1, "#38000000"),
+            }
+        };
+    }
+
+    private static IBrush BlackOverlay(byte alpha) =>
+        new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
+
+    private static IBrush WhiteOverlay(byte alpha) =>
+        new SolidColorBrush(Color.FromArgb(alpha, 255, 255, 255));
+
     /// <summary>按当前主题明暗取叠加色：深底叠白、浅底叠黑，再套一层透明度。</summary>
     private IBrush OverlayBrush(byte alpha)
     {
@@ -666,6 +722,11 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _flipFlapCover = BuildFlipFlapCover();
         OnPropertyChanged(nameof(FlipFlapCover));
         OnPropertyChanged(nameof(FlipFadeBeforeFlip));
+        OnPropertyChanged(nameof(FlipSurfaceSheen));
+        OnPropertyChanged(nameof(FlipSeamBrush));
+        OnPropertyChanged(nameof(FlipSeamTopBrush));
+        OnPropertyChanged(nameof(FlipSeamBottomBrush));
+        OnPropertyChanged(nameof(FlipFlapEdgeBrush));
         RefreshSemanticColors();
     }
 

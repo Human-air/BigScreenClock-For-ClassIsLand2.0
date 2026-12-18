@@ -44,6 +44,26 @@ public partial class FlipDigit : UserControl
     public static readonly StyledProperty<FontFamily?> ClockFontFamilyProperty =
         AvaloniaProperty.Register<FlipDigit, FontFamily?>(nameof(ClockFontFamily));
 
+    /// <summary>牌面光泽（顶部高光 + 底部暗角）。为空时牌面就是一块纯色，不影响翻页逻辑。</summary>
+    public static readonly StyledProperty<IBrush?> SurfaceSheenBrushProperty =
+        AvaloniaProperty.Register<FlipDigit, IBrush?>(nameof(SurfaceSheenBrush));
+
+    /// <summary>中缝深槽。</summary>
+    public static readonly StyledProperty<IBrush?> SeamBrushProperty =
+        AvaloniaProperty.Register<FlipDigit, IBrush?>(nameof(SeamBrush));
+
+    /// <summary>缝上沿的暗边。</summary>
+    public static readonly StyledProperty<IBrush?> SeamTopBrushProperty =
+        AvaloniaProperty.Register<FlipDigit, IBrush?>(nameof(SeamTopBrush));
+
+    /// <summary>缝下沿的亮边（下半牌的上棱反光）。</summary>
+    public static readonly StyledProperty<IBrush?> SeamBottomBrushProperty =
+        AvaloniaProperty.Register<FlipDigit, IBrush?>(nameof(SeamBottomBrush));
+
+    /// <summary>翻动牌下缘的亮线。</summary>
+    public static readonly StyledProperty<IBrush?> FlapEdgeBrushProperty =
+        AvaloniaProperty.Register<FlipDigit, IBrush?>(nameof(FlapEdgeBrush));
+
     /// <summary>
     /// 翻牌前先让旧数字淡出。开着自定义背景 / 玻璃时用这种模式：
     /// 牌面是半透明的，扮不出「盖住」的效果，改成旧数字先退场、新数字再降下来，
@@ -158,6 +178,36 @@ public partial class FlipDigit : UserControl
     {
         get => GetValue(ClockFontFamilyProperty);
         set => SetValue(ClockFontFamilyProperty, value);
+    }
+
+    public IBrush? SurfaceSheenBrush
+    {
+        get => GetValue(SurfaceSheenBrushProperty);
+        set => SetValue(SurfaceSheenBrushProperty, value);
+    }
+
+    public IBrush? SeamBrush
+    {
+        get => GetValue(SeamBrushProperty);
+        set => SetValue(SeamBrushProperty, value);
+    }
+
+    public IBrush? SeamTopBrush
+    {
+        get => GetValue(SeamTopBrushProperty);
+        set => SetValue(SeamTopBrushProperty, value);
+    }
+
+    public IBrush? SeamBottomBrush
+    {
+        get => GetValue(SeamBottomBrushProperty);
+        set => SetValue(SeamBottomBrushProperty, value);
+    }
+
+    public IBrush? FlapEdgeBrush
+    {
+        get => GetValue(FlapEdgeBrushProperty);
+        set => SetValue(FlapEdgeBrushProperty, value);
     }
 
     /// <summary>true 时旧数字先淡出、新数字再翻进来（自定义背景 / 玻璃下用）。</summary>

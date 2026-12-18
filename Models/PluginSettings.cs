@@ -46,6 +46,7 @@ public class PluginSettings : INotifyPropertyChanged
     private int _logKeepMinKb = 100;
     private int _clockFontSize = 210;
     private bool _flipClockEnabled;                 // 翻页时钟：每位数字一张卡片，变化时翻牌（默认关闭）
+    private bool _flipClockIntroDismissed;          // 大屏上那条「已支持翻页时钟」提示：点过就不再出现
     private double _clockPositionPercent = 30;      // 时钟中心在主体区高度的 30% 处
     private double _volumePositionPercent = 80;     // 音量条中心在主体区高度的 80% 处
     private int _displayRegion;
@@ -687,6 +688,16 @@ public class PluginSettings : INotifyPropertyChanged
     {
         get => _flipClockEnabled;
         set { _flipClockEnabled = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>
+    /// 大屏左侧那条「已支持翻页时钟」的介绍提示已经关掉：点过「我知道了」后不再出现。
+    /// 只影响提示本身，不动翻页时钟的开关。
+    /// </summary>
+    public bool FlipClockIntroDismissed
+    {
+        get => _flipClockIntroDismissed;
+        set { _flipClockIntroDismissed = value; OnPropertyChanged(); }
     }
 
     /// <summary>
