@@ -2,6 +2,10 @@
 
 面向教室大屏的 ClassIsland 插件。全屏显示时间、教室音量、课程信息和提醒，并按课程统计吵闹次数。
 
+本插件的功能演示视频现已上线哔哩哔哩（B 站）。在 B 站搜索：ClassIsland2.0 插件「大屏时钟」演示视频，或直接搜索 BV 号 BV1b7tH6EEmj，即可观看。视频详细介绍了插件的各项功能，建议使用前先观看。
+
+[ClassIsland2.0插件 「大屏时钟」演示视频](https://www.bilibili.com/video/BV1b7tH6EEmj/)
+
 ## 🎉 里程碑
 <img width="2560" height="1440" alt="bigscreenclock_10k_poster" src="https://github.com/user-attachments/assets/65c58d74-b4ec-4a05-ace8-091e71528fa1" />
 
@@ -9,10 +13,6 @@
 且据不完全统计，插件日活 700+（仅统计勾选同意上传数据的用户），单版本最高下载 2,000+。
 
 感谢每一位下载使用的用户，也感谢所有提出问题与贡献 PR 的朋友。
-
-本插件的功能演示视频现已上线哔哩哔哩（B 站）。在 B 站搜索：ClassIsland2.0 插件「大屏时钟」演示视频，或直接搜索 BV 号 BV1b7tH6EEmj，即可观看。视频详细介绍了插件的各项功能，建议使用前先观看。
-
-[ClassIsland2.0插件 「大屏时钟」演示视频](https://www.bilibili.com/video/BV1b7tH6EEmj/)
 
 ## 🕐 时钟
 
