@@ -1144,6 +1144,23 @@ public sealed class BackdropLayer : Control
     }
 
     /// <summary>当前还能不能继续降玻璃档（翻页掉帧的自适应降级用）。</summary>
+    internal bool TryRestoreGlass(long nowMs, bool stable)
+    {
+        if (!_quality.TryRecover(nowMs, stable && CanWork && _autoGlassFallback && !_adjusting
+            && !_busy && !_glassBusy && !_needsRebuild)) return false;
+        var previous = EffectiveGlassMode;
+        Apply(_imagePath, _stretch, _dim, _requestedGlassMode, _glassOpacity, _blurRadius,
+            _refraction, _frost, _adjusting, _autoGlassFallback);
+        if (previous == EffectiveGlassMode)
+        {
+            // 低分辨率折射恢复时档位没变，强制重烘折射块。
+            _contentVersion++;
+            MarkGlassDirty();
+        }
+        BackgroundDiagnostics.Write("glass-recovery", $"from={previous} to={EffectiveGlassMode} reduced={_quality.Reduced}");
+        return true;
+    }
+
     internal bool CanLowerGlassNow => CanLowerGlass && CanWork && !_adjusting;
 
     /// <summary>

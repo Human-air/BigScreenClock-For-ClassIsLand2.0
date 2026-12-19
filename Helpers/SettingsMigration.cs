@@ -14,7 +14,21 @@ internal static class SettingsMigration
         nameof(PluginSettings.CameraListFilled),
         nameof(PluginSettings.DeviceName),
         nameof(PluginSettings.FeishuWebhookUrl),
-        nameof(PluginSettings.FeishuSecret)
+        nameof(PluginSettings.FeishuSecret),
+        nameof(PluginSettings.SettingsPasswordHash),
+        nameof(PluginSettings.SettingsPasswordSalt),
+        nameof(PluginSettings.ProtectedSections),
+        nameof(PluginSettings.ManagementPasswordLevel),
+        nameof(PluginSettings.LockWithManagementPassword),
+        nameof(PluginSettings.DeviceId),
+        nameof(PluginSettings.ShareAlgorithmChoice),
+        nameof(PluginSettings.AlgorithmUploadConsent),
+        nameof(PluginSettings.AlgorithmChoicePrompted),
+        nameof(PluginSettings.LastReportedAlgorithmVersion),
+        nameof(PluginSettings.LastReportedReportDate),
+        nameof(PluginSettings.LastReportedSatisfaction),
+        nameof(PluginSettings.Satisfaction),
+        nameof(PluginSettings.V3ChosenAtUtc)
     ];
 
     /// <summary>
@@ -71,6 +85,7 @@ internal static class SettingsMigration
             throw new InvalidDataException("请选择导出的大屏时钟设置文件，或插件配置目录里的 Settings.json。");
         }
 
+        foreach (var key in LocalProperties) data.Remove(key);
         Merge(current, data);
         Directory.CreateDirectory(folder);
         var pending = Path.Combine(folder, PendingName);

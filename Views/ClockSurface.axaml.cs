@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -58,7 +59,7 @@ public partial class ClockSurface : UserControl
         // 半屏模式下点黑着的那一边三下 → 回到全屏（黑板挡住时看不见，但平时可以这样退出来）
         AddHandler(PointerPressedEvent, OnEmptyAreaPressed, RoutingStrategies.Tunnel, true);
 
-        StartFrameDropWatch();
+
 
         SizeChanged += (_, _) => ApplyDisplayRegion();
         DataContextChanged += (_, _) =>
@@ -121,6 +122,11 @@ public partial class ClockSurface : UserControl
 
     public void SuspendVisualWork()
     {
+        _frameDropTimer?.Stop();
+        if (_frameDropTimer is not null) _frameDropTimer.Tick -= OnFrameTick;
+        _frameDropTimer = null;
+        ResetFrameWatch();
+        DismissGlassFallbackNotice();
         StopMarquee(AlertDetailScroll);
         CloseQuickSettings();
         DismissAboutPopup();
@@ -130,6 +136,7 @@ public partial class ClockSurface : UserControl
     public void ResumeVisualWork()
     {
         Backdrop.Resume();
+        if (!IsPreview && TopLevel.GetTopLevel(this) is FullScreenClockWindow) StartFrameDropWatch();
         PublishGlassAppearance();
     }
 
@@ -141,6 +148,7 @@ public partial class ClockSurface : UserControl
     private DispatcherTimer? _frameDropTimer;
     private long _lastFrameTickMs;
     private int _frameDropSamples;
+    private long _sampleWindowStart;
     private DateTime _nextFrameDropCheck = DateTime.MinValue;
     private bool _frameDropNoticeShown;
 
@@ -159,21 +167,51 @@ public partial class ClockSurface : UserControl
         _frameDropTimer.Start();
     }
 
+    private bool IsLiveClock => !IsPreview && IsEffectivelyVisible &&
+        TopLevel.GetTopLevel(this) is FullScreenClockWindow { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    private void ResetFrameWatch()
+    {
+        _frameDropSamples = 0;
+        _sampleWindowStart = Environment.TickCount64;
+        _frameDropNoticeShown = false;
+        _nextFrameDropCheck = DateTime.MinValue;
+        HideFrameDropNotice();
+        Backdrop.TryRestoreGlass(0, false);
+    }
+
     private void OnFrameTick(object? sender, EventArgs e)
     {
         var nowMs = Environment.TickCount64;
         var gapMs = nowMs - _lastFrameTickMs;
         _lastFrameTickMs = nowMs;
 
-        // 只在“大屏可见 + 正在用翻页时钟”时统计，其它时候不占资源也不误伤
-        if (!IsEffectivelyVisible) return;
-        if (Plugin.Settings is not { FlipClockEnabled: true }) return;
+        if (!IsLiveClock || Plugin.Settings is not { } settings || settings.AdjustingLayout)
+        {
+            ResetFrameWatch();
+            return;
+        }
+        if (Backdrop.TryRestoreGlass(nowMs, settings.AutoGlassRecovery && gapMs < FrameGapThresholdMs))
+        {
+            _frameDropSamples = 0;
+            DismissGlassFallbackNotice();
+            HideFrameDropNotice();
+            _frameDropNoticeShown = false;
+            PublishGlassAppearance();
+        }
+        if (!settings.FlipClockEnabled) return;
         if (DateTime.Now < _nextFrameDropCheck) return;
 
+        if (nowMs - _sampleWindowStart >= 20_000)
+        {
+            _sampleWindowStart = nowMs;
+            _frameDropSamples = 0;
+        }
         if (gapMs >= FrameGapThresholdMs) _frameDropSamples++;
         if (_frameDropSamples < FrameDropSamplesToAct) return;
 
         _frameDropSamples = 0;
+        _sampleWindowStart = nowMs + 10_000;
         _nextFrameDropCheck = DateTime.Now.AddSeconds(10);
 
         if (Backdrop.CanLowerGlassNow)
@@ -205,6 +243,11 @@ public partial class ClockSurface : UserControl
 
     private void OnFrameDropCountdownTick(object? sender, EventArgs e)
     {
+        if (!IsLiveClock || Plugin.Settings is not { FlipClockEnabled: true, AdjustingLayout: false })
+        {
+            ResetFrameWatch();
+            return;
+        }
         _frameDropSecondsLeft--;
         if (_frameDropSecondsLeft <= 0)
         {
@@ -218,7 +261,7 @@ public partial class ClockSurface : UserControl
 
     private void SwitchToClassicClock()
     {
-        if (Plugin.Settings is { } settings && settings.FlipClockEnabled)
+        if (IsLiveClock && Plugin.Settings is { } settings && settings.FlipClockEnabled)
         {
             settings.FlipClockEnabled = false;
             Plugin.SaveSettings();
@@ -349,6 +392,9 @@ public partial class ClockSurface : UserControl
     {
         // 按住设置项（滑块把手）时快速设置面板淡下去，好看清后面被改的那块大屏；
         // 不 return：AdjustingLayout 同时也是背景层「先别重烘」的闸，下面照样要处理。
+        if (e.PropertyName is nameof(PluginSettings.FlipClockEnabled) or nameof(PluginSettings.AutoGlassRecovery)
+            or nameof(PluginSettings.AutoGlassFallback) or nameof(PluginSettings.GlassMode))
+            ResetFrameWatch();
         if (e.PropertyName is nameof(PluginSettings.AdjustingLayout))
             UpdateQuickSettingsOpacity();
 
@@ -622,6 +668,75 @@ public partial class ClockSurface : UserControl
     /// 窗口本身不动——Esc/F11、防休眠、焦点仍然是整个全屏窗口的事。
     /// </summary>
     private (int Region, double Percent)? _loggedDisplayRegion;
+    private int? _appliedRegion;   // 上次应用过的显示区域，用来判断「是不是真的换了区域」
+
+    /// <summary>半屏 / 全屏切换的过渡：切换瞬间截下旧画面盖在最上层，320ms 淡出。</summary>
+    private async void PlayRegionTransition()
+    {
+        var size = Bounds.Size;
+        if (size.Width < 2 || size.Height < 2) return;
+        var gen = ++_transitionGen;
+        RenderTargetBitmap? shot = null;
+        try
+        {
+            BackgroundDiagnostics.Write("region-transition", "begin");
+            var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+            var pixel = new PixelSize(
+                Math.Max(1, (int)Math.Ceiling(size.Width * scale)),
+                Math.Max(1, (int)Math.Ceiling(size.Height * scale)));
+            shot = new RenderTargetBitmap(pixel, new Vector(96 * scale, 96 * scale));
+            shot.Render(this);
+            BackgroundDiagnostics.Write("region-transition", $"captured {pixel.Width}x{pixel.Height} scale={scale:0.##}");
+
+            TransitionSnapshot.Source = shot;
+            TransitionSnapshot.Opacity = 1;
+            TransitionSnapshot.IsVisible = true;
+
+            await RegionTransitionAnimation.RunAsync(TransitionSnapshot);
+        }
+        catch (Exception ex)
+        {
+            BackgroundDiagnostics.Write("region-transition", $"failed {ex.GetType().Name}: {ex.Message}");
+        }
+        finally
+        {
+            if (gen == _transitionGen)
+            {
+                TransitionSnapshot.IsVisible = false;
+                TransitionSnapshot.Source = null;
+            }
+            shot?.Dispose();
+        }
+    }
+
+    private int _transitionGen;
+
+    private static readonly Animation RegionTransitionAnimation = new()
+    {
+        Duration = TimeSpan.FromMilliseconds(320),
+        Easing = new CubicEaseOut(),
+        FillMode = FillMode.Forward,
+        Children =
+        {
+            new KeyFrame
+            {
+                Cue = new Cue(0d),
+                Setters =
+                {
+                    new Setter(Visual.OpacityProperty, 1d),
+                },
+            },
+            new KeyFrame
+            {
+                Cue = new Cue(1d),
+                Setters =
+                {
+                    new Setter(Visual.OpacityProperty, 0d),
+                },
+            },
+        },
+    };
+
 
     private void ApplyDisplayRegion()
     {
@@ -642,6 +757,15 @@ public partial class ClockSurface : UserControl
             _loggedDisplayRegion = display;
             BackgroundDiagnostics.Write("display-region", $"region={display.Region} visiblePercent={display.Percent:0.#}");
         }
+
+        // 半屏 / 全屏切换：先截下旧画面，再改布局，让它淡出。
+        // 只在「区域真的变了」时播；拖可见宽度滑块时区域没变，仍旧走 AdjustingLayout 的白线冻结。
+        var regionChanged = _appliedRegion is not null && _appliedRegion != display.Region;
+        _appliedRegion = display.Region;
+        BackgroundDiagnostics.Write("region-transition", $"apply region={display.Region} changed={regionChanged} adjusting={settings.AdjustingLayout} top={TopLevel.GetTopLevel(this)?.GetType().Name}");
+        if (regionChanged && !IsPreview && settings.AdjustingLayout != true
+            && TopLevel.GetTopLevel(this) is FullScreenClockWindow)
+            PlayRegionTransition();
 
         if (!narrowed)
         {
@@ -884,22 +1008,6 @@ public partial class ClockSurface : UserControl
         ApplyBodyPositions();
     }
 
-    /// <summary>
-    /// 地震提醒弹出动画：整块横向从中间向两侧绽开。
-    /// 地震预警插件在 CI 里是往下摊开的，跟大屏这面墙不搭，这里改成左右展开。
-    /// 用的是 Avalonia 对 RenderTransform 的原生插值（TransformOperations），缩放中心在正中。
-    /// </summary>
-    private static readonly Animation QuakeRevealAnimation = new()
-    {
-        Duration = TimeSpan.FromMilliseconds(380),
-        Easing = new CubicEaseOut(),
-        FillMode = FillMode.Forward,
-        Children =
-        {
-            new KeyFrame { Cue = new Cue(0d), Setters = { new Setter(Visual.RenderTransformProperty, QuakeScale(0.04)) } },
-            new KeyFrame { Cue = new Cue(1d), Setters = { new Setter(Visual.RenderTransformProperty, QuakeScale(1)) } },
-        },
-    };
 
     /// <summary>只做横向缩放的变换（1 = 原样，越接近 0 越窄）。</summary>
     private static TransformOperations QuakeScale(double scaleX)
@@ -915,16 +1023,33 @@ public partial class ClockSurface : UserControl
 
         if (!EarthquakeAlertLayer.IsVisible) return;
 
-        EarthquakeAlertBlock.RenderTransform = QuakeScale(0.04);   // 先归零，免得动画起来前闪一帧整块
         try
         {
-            _ = QuakeRevealAnimation.RunAsync(EarthquakeAlertBlock);
+            // 用 Transitions 做 RenderTransform 的过渡：Animation 没有 RenderTransform 的 animator，
+            // 用 Animation 写 RenderTransform 的 KeyFrame 会抛 InvalidOperationException（动画静默失效）。
+            EarthquakeAlertBlock.Transitions = null;                  // 先拿掉过渡，避免设起始值时反向播一遍
+            EarthquakeAlertBlock.RenderTransform = QuakeScale(0.04);  // 起始：收成中线一条
+            EarthquakeAlertBlock.Transitions = QuakeRevealTransitions();
+            EarthquakeAlertBlock.RenderTransform = QuakeScale(1);     // 目标：全宽，由过渡自然展开
         }
-        catch
+        catch (Exception ex)
         {
-            EarthquakeAlertBlock.RenderTransform = QuakeScale(1);  // 动画起不来就直接显示，别把提醒吞了
+            BackgroundDiagnostics.Write("quake-reveal-failed", ex.GetType().Name);
+            EarthquakeAlertBlock.Transitions = null;
+            EarthquakeAlertBlock.RenderTransform = QuakeScale(1);    // 动画起不来就直接显示，别把提醒吞了
         }
     }
+
+    private static Transitions QuakeRevealTransitions() => new()
+    {
+        new TransformOperationsTransition
+        {
+            Property = Visual.RenderTransformProperty,
+            Duration = TimeSpan.FromMilliseconds(380),
+            Easing = new CubicEaseOut(),
+        },
+    };
+
 
     /// <summary>时钟与音量条之间至少留出的距离（音量条顶上来时的联动依据）。</summary>
     private const double ClockVolumeGap = 24;

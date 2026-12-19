@@ -33,10 +33,12 @@ public class PluginSettings : INotifyPropertyChanged
     private double _noisyWindowRequiredSeconds = NoiseEventDetector.DefaultNoisyWindowRequiredSeconds;
     private int _noiseAlgorithmVersion = 3;
     private bool _algorithmChoicePrompted;
-    private bool _shareAlgorithmChoice = true;
+    private bool? _algorithmUploadConsent;
     private string _deviceId = "";                  // 匿名设备标识：统计去重用，不含任何硬件信息
     private string _v3ChosenAtUtc = "";             // 切到 V3 的时间，满 30 天后问一次满意度
     private int _satisfaction = -1;                 // 30 天满意度：-1 未回答，0 不满意，1 满意
+    private int _lastReportedAlgorithmVersion = -1;  // 上次上报时的算法版本，-1 = 从未上报
+    private string _lastReportedReportDate = "";     // 上次上报的日期（yyyy-MM-dd），每日一次心跳用
     private double _fallWindowSeconds = 5.0;
     private double _samplingIntervalSeconds = 0.2;
     private bool _enableNoiseDebugLog;
@@ -113,10 +115,16 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _enableSnitch = true;
     private string _snitchHotkey = "Ctrl+Alt+R";
 
+    private void CoursesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => OnPropertyChanged(nameof(TargetCourseNames));
+
+    private void CamerasChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+        => OnPropertyChanged(nameof(MonitoredCameras));
+
     public PluginSettings()
     {
-        _targetCourseNames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(TargetCourseNames));
-        _monitoredCameras.CollectionChanged += (_, _) => OnPropertyChanged(nameof(MonitoredCameras));
+        _targetCourseNames.CollectionChanged += CoursesChanged;
+        _monitoredCameras.CollectionChanged += CamerasChanged;
     }
 
     /// <summary>
@@ -125,7 +133,14 @@ public class PluginSettings : INotifyPropertyChanged
     public ObservableCollection<string> TargetCourseNames
     {
         get => _targetCourseNames;
-        set { _targetCourseNames = value; OnPropertyChanged(); }
+        set
+        {
+            if (ReferenceEquals(_targetCourseNames, value)) return;
+            _targetCourseNames.CollectionChanged -= CoursesChanged;
+            _targetCourseNames = value ?? new();
+            _targetCourseNames.CollectionChanged += CoursesChanged;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>
@@ -332,6 +347,13 @@ public class PluginSettings : INotifyPropertyChanged
         if (RuntimeGlassAppearance == (mode, reduced)) return;
         RuntimeGlassAppearance = (mode, reduced);
         OnPropertyChanged(nameof(RuntimeGlassAppearance));
+    }
+
+    private bool _autoGlassRecovery = true;
+    public bool AutoGlassRecovery
+    {
+        get => _autoGlassRecovery;
+        set { if (_autoGlassRecovery != value) { _autoGlassRecovery = value; OnPropertyChanged(); } }
     }
 
     public bool AutoGlassFallback
@@ -558,17 +580,27 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
-    /// <summary>是否允许上传计数算法的选择（仅算法与插件版本，不含课堂数据）。</summary>
-    public bool ShareAlgorithmChoice
+    // 旧配置的 ShareAlgorithmChoice 默认 true，不能据此认定用户授权。
+    public bool? AlgorithmUploadConsent
     {
-        get => _shareAlgorithmChoice;
+        get => _algorithmUploadConsent;
         set
         {
-            if (_shareAlgorithmChoice == value) return;
-            _shareAlgorithmChoice = value;
+            if (_algorithmUploadConsent == value) return;
+            _algorithmUploadConsent = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ShareAlgorithmChoice));
         }
     }
+
+    [JsonIgnore]
+    public bool ShareAlgorithmChoice
+    {
+        get => AlgorithmUploadConsent == true;
+        set => AlgorithmUploadConsent = value;
+    }
+
+    public int LastReportedSatisfaction { get; set; } = -1;
 
     /// <summary>匿名设备标识：只用于统计去重，随机 GUID，不含任何硬件信息。</summary>
     public string DeviceId
@@ -594,6 +626,25 @@ public class PluginSettings : INotifyPropertyChanged
             _satisfaction = value;
             OnPropertyChanged();
         }
+    }
+
+    /// <summary>上次成功上报时的算法版本（-1 表示从未上报过，首次同意后会走一次 change 上报）。</summary>
+    public int LastReportedAlgorithmVersion
+    {
+        get => _lastReportedAlgorithmVersion;
+        set
+        {
+            if (_lastReportedAlgorithmVersion == value) return;
+            _lastReportedAlgorithmVersion = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>上次成功上报的日期（yyyy-MM-dd，北京时间），用于「每天最多一次心跳」。</summary>
+    public string LastReportedReportDate
+    {
+        get => _lastReportedReportDate;
+        set { _lastReportedReportDate = value ?? ""; OnPropertyChanged(); }
     }
 
     private void SetNoisyPromotionSeconds(ref double current, double value, [CallerMemberName] string? name = null)
@@ -963,7 +1014,14 @@ public class PluginSettings : INotifyPropertyChanged
     public ObservableCollection<string> MonitoredCameras
     {
         get => _monitoredCameras;
-        set { _monitoredCameras = value; OnPropertyChanged(); }
+        set
+        {
+            if (ReferenceEquals(_monitoredCameras, value)) return;
+            _monitoredCameras.CollectionChanged -= CamerasChanged;
+            _monitoredCameras = value ?? new();
+            _monitoredCameras.CollectionChanged += CamerasChanged;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>

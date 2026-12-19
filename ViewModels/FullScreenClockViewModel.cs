@@ -118,7 +118,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private string _currentDate = "";
     private string _currentCourseName = "";
     private string _currentClassName = "";
-    private readonly List<ClassSummary> _classSummaries = new();
     private bool _isWindowVisible;
     private bool _isInBreak;
     private DateTime _classStartTime;
@@ -199,7 +198,14 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName is nameof(PluginSettings.ClockFontSize)
+        if (args.PropertyName == nameof(PluginSettings.ShowDecibelMeter))
+            ShowDecibelMeter = _settings.ShowDecibelMeter;
+        else if (args.PropertyName == nameof(PluginSettings.ShowCourseInfo))
+            ShowCourseInfo = _settings.ShowCourseInfo;
+        else if (args.PropertyName is nameof(PluginSettings.FontColor) or nameof(PluginSettings.BackgroundColor)
+            or nameof(PluginSettings.NoiseTitleColor) or nameof(PluginSettings.CourseInfoColor) or nameof(PluginSettings.ProgressColor))
+            RefreshAppearanceBindings();
+        else if (args.PropertyName is nameof(PluginSettings.ClockFontSize)
             or nameof(PluginSettings.CourseInfoFontSize)
             or nameof(PluginSettings.CountFontSize))
         {
@@ -311,6 +317,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 _targetProgress = _decibelService.NoiseLevelProgress;
                 StartProgressAnimation();
                 break;
+            case nameof(DecibelMeterService.FallbackInput):
             case nameof(DecibelMeterService.IsMonitoring):
             case nameof(DecibelMeterService.NoiseLevelText):
                 // 监测开关 / 错误提示文字变化 → 直接刷新右侧文字（如「未检测到麦克风」「等待检测…」）
@@ -333,6 +340,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     {
         Dispatcher.UIThread.Post(() =>
         {
+            if (e.Period != _decibelService.Period || !IsWindowVisible || _pausedForMinimize) return;
             var decision = _counter.OnEvent(e.Level, IsInProtection());
             if (decision == CountDecision.None) return;
 
@@ -342,12 +350,15 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             if (decision == CountDecision.CountNoisy) _sessionNoisy++;
             else if (decision == CountDecision.CountNormal) _sessionNormal++;
 
-            TrySendNoiseNotification(e.Level, e.SmoothedRms);
+            TrySendNoiseNotification(e.Level, e.PeakRms);
         });
     }
 
     /// <summary>按开关与同级冷却策略推送噪音提醒（一般 / 吵闹）。</summary>
-    private void TrySendNoiseNotification(NoiseLevel level, double smoothedRms)
+    private int _notifySession;
+    private readonly HashSet<NoiseLevel> _sendingLevels = new();
+    private readonly Dictionary<NoiseLevel, DateTime> _retryAfter = new();
+    private async void TrySendNoiseNotification(NoiseLevel level, double peakRms)
     {
         if (!_feishuSessionActive) return;
         if (!_settings.EnableFeishuNotify || !_settings.FeishuNotifyNoise) return;
@@ -359,14 +370,30 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         var last = level == NoiseLevel.Noisy ? _lastNoiseNotifyNoisy : _lastNoiseNotifyNormal;
         if (cooldown > TimeSpan.Zero && now - last < cooldown) return;
 
-        if (level == NoiseLevel.Noisy) _lastNoiseNotifyNoisy = now;
-        else _lastNoiseNotifyNormal = now;
-
-        // 异步发送，不阻塞 UI 线程（卡片只承载文字信息）
-        var course = CurrentCourseNameSafe();
-        var normal = _counter.NormalCount;
-        var noisy = _counter.NoisyCount;
-        _ = SendQuietlyAsync(_feishu.SendNoiseAsync(level, smoothedRms, course, normal, noisy));
+        if (_retryAfter.GetValueOrDefault(level) > now || !_sendingLevels.Add(level)) return;
+        var session = _notifySession;
+        var ok = false;
+        try
+        {
+            var response = await _feishu.SendNoiseAsync(level, peakRms, CurrentCourseNameSafe(),
+                _counter.NormalCount, _counter.NoisyCount);
+            ok = response.Ok;
+        }
+        catch (Exception ex) { BackgroundDiagnostics.Write("noise-send-error", ex.GetType().Name); }
+        finally
+        {
+            if (session == _notifySession)
+            {
+                _sendingLevels.Remove(level);
+                if (!ok)
+                {
+                    _retryAfter[level] = DateTime.Now.AddSeconds(3);
+                    BackgroundDiagnostics.Write("noise-send-failed", level.ToString());
+                }
+                else if (level == NoiseLevel.Noisy) _lastNoiseNotifyNoisy = DateTime.Now;
+                else _lastNoiseNotifyNormal = DateTime.Now;
+            }
+        }
     }
 
     /// <summary>等待发送任务并吞掉异常：推送失败绝不能打断大屏时钟主流程。</summary>
@@ -387,6 +414,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     /// <summary>开始一次大屏时钟会话：重置汇总并发送「进入」通知。</summary>
     private void BeginFeishuSession()
     {
+        _notifySession++;
+        _sendingLevels.Clear();
+        _retryAfter.Clear();
         _feishuSessionActive = true;
         _feishuSessionStart = DateTime.Now;
         _sessionNormal = 0;
@@ -417,9 +447,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
-    private bool IsInProtection()
+    private bool IsInProtection(DateTime? now = null)
         => _settings.SkipFirst3Min
-           && (NowVirtual - _classStartTime).TotalSeconds < _settings.SkipFirstMinutes * 60;
+           && ((now ?? NowVirtual) - _classStartTime).TotalSeconds < _settings.SkipFirstMinutes * 60;
 
     public string CurrentTime
     {
@@ -742,6 +772,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         var light = Chrome.IsLight;
         foreach (var a in AlertItems)
             a.Foreground = AlertBrush(a.Level, light);
+        UpdateAlertItems();
 
         // 地震提醒（等级色也分明暗两版）
         NotifyEarthquakeChanged();
@@ -806,7 +837,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private int CurrentSlot => LevelSlotCalculator.SlotFromProgress(AnimatedProgress);
 
     /// <summary>右侧状态文字：正常监测时按当前档位查表（与条同源）；无麦克风/出错时显示 Service 的提示文字。</summary>
-    public string NoiseLevelText => _decibelService.IsMonitoring ? SlotNames[CurrentSlot] : _decibelService.NoiseLevelText;
+    public string NoiseLevelText => !_decibelService.IsMonitoring ? _decibelService.NoiseLevelText
+        : string.IsNullOrEmpty(_decibelService.FallbackInput) ? SlotNames[CurrentSlot]
+        : $"备用麦克风：{_decibelService.FallbackInput} · {SlotNames[CurrentSlot]}";
 
     /// <summary>右侧状态文字的颜色：按当前档位取「已达到」色（随主题换），与下方五档文字同源。</summary>
     public IBrush NoiseLevelTextBrush => (Chrome.IsLight ? SlotReachedBrushesLight : SlotReachedBrushesDark)[CurrentSlot];
@@ -1213,6 +1246,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
         // 这一拍没有要提醒的地震。没在显示的就算了；正在显示的得先看对方是不是换了一场
         if (_earthquakeAlert is null) return;
+        if (reading.EventKey is null && !_earthquakeReader.IsAvailable()) { ClearEarthquakeAlert(); return; }
         if (reading.EventKey is not null && reading.EventKey != _earthquakeEventKey)
         {
             ClearEarthquakeAlert();
@@ -1542,20 +1576,31 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 CollectComponents(child, ref title, ref remaining, texts, ref style);
     }
 
-    /// <summary>从 CI Settings.json 缓存读取天气 + 预警（每 60 秒）。</summary>
-    private void RefreshWeather()
+    private bool _readingWeather;
+
+    private async void RefreshWeather()
     {
+        var now = DateTime.Now;
+        if (_readingWeather || (now.Date == _lastWeatherRead.Date && now >= _lastWeatherRead
+            && (now - _lastWeatherRead).TotalSeconds < 60)) return;
+        _readingWeather = true;
+        _lastWeatherRead = now;
         try
         {
-            var settingsPath = Path.Combine(CiDataDir, "Settings.json");
-            if (!File.Exists(settingsPath)) return;
-            var (code, temp, alerts) = CiWeatherReader.ReadLastWeather(settingsPath);
-            var (_, todayMin, _, tomorrowMin) = CiWeatherReader.ReadDailyTemperatures(settingsPath);
-            _todayMin = todayMin;
-            _tomorrowMin = tomorrowMin;
-
+            var path = Path.Combine(CiDataDir, "Settings.json");
+            var data = await Task.Run(async () =>
+            {
+                var first = CiWeatherReader.ReadSnapshot(path);
+                if (!first.Retry) return first;
+                await Task.Delay(200).ConfigureAwait(false);
+                return CiWeatherReader.ReadSnapshot(path);
+            });
+            var code = data.Code;
+            var temp = data.Temperature;
+            _todayMin = data.Daily.TodayMin;
+            _tomorrowMin = data.Daily.TomorrowMin;
             _weatherAlerts.Clear();
-            _weatherAlerts.AddRange(alerts);
+            _weatherAlerts.AddRange(data.Alerts);
             UpdateAlertItems();
 
             if (string.IsNullOrEmpty(code))
@@ -1577,10 +1622,12 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             }
 
             _weatherCode = string.IsNullOrEmpty(code) ? null : code;
-            RainReminderTitle = CiWeatherReader.ReadRainReminder(settingsPath, code) ?? "";
+            OnPropertyChanged(nameof(RainColorBrush));
+            RainReminderTitle = data.Rain ?? "";
             NotifyReminderChanged();
         }
-        catch { }
+        catch (Exception ex) { BackgroundDiagnostics.Write("weather-refresh", ex.GetType().Name); }
+        finally { _readingWeather = false; }
     }
 
     // CI 主界面的设置是内存里的对象，改完马上变；Settings.json 要等 CI 自己存盘才更新。
@@ -1763,7 +1810,18 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             || !merged.Zip(_reminderData.Alerts).All(p =>
                 p.First.Title == p.Second.Title && p.First.Level == p.Second.Level
                 && p.First.Detail == p.Second.Detail && Math.Abs(p.First.FontSize - p.Second.FontSize) < 0.01);
-        if (!changed) return;
+        if (!changed)
+        {
+            for (var i = 0; i < merged.Count; i++)
+            {
+                var color = merged[i].ColorHex;
+                if (color is not { Length: > 0 }) continue;
+                var parsed = Color.Parse(color);
+                if (AlertItems[i].Foreground is not ISolidColorBrush brush || brush.Color != parsed)
+                    AlertItems[i].Foreground = new SolidColorBrush(parsed);
+            }
+            return;
+        }
 
         AlertItems.Clear();
         ExpandedAlertDetail = null;   // 预警内容更新，收起旧展开态（弹幕尺寸按旧文本算会错位）
@@ -1968,7 +2026,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _counter.StartNewClass();
         _counter.SetBreak(false);
         _currentClassName = "";
-        _classSummaries.Clear();
+        _classStartTime = DateTime.MinValue;
+        _decibelService.SetCountingBlocked(false, newPeriod: true);
         _isInBreak = false;
         _noisyDisplaySignature = "";
         CourseInfoText = "";
@@ -2158,7 +2217,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             var now = elapsed.Elapsed;
             var gap = now - lastPulse;
             lastPulse = now;
-            clockPulse.Tick(NowVirtual);
+            var clockNow = NowVirtual;
+            _decibelService.SetCountingBlocked(_isInBreak || IsInProtection(clockNow));
+            clockPulse.Tick(clockNow);
             if (_window is not { IsVisible: true, WindowState: not WindowState.Minimized } window) return;
             if (gap.TotalMilliseconds >= AdaptiveGlassQuality.StallMilliseconds)
             {
@@ -2226,6 +2287,10 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         {
             var lessonsService = _serviceProvider.GetRequiredService<ILessonsService>();
             CurrentCourseName = lessonsService.CurrentSubject?.Name ?? "";
+            // 临时换课可能不触发 CurrentTimeStateChanged。
+            if (IsWindowVisible && lessonsService.CurrentState == ClassIsland.Shared.Enums.TimeState.OnClass
+                && _currentClassName != CurrentCourseName)
+                OnTimeStateChanged(null, EventArgs.Empty);
         }
         catch { }
 
@@ -2251,11 +2316,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             // 时间点附加信息设置：改完最多 3 秒生效（读 CI 内存里的设置对象）
             SyncTimePointSettings();
         }
-        if ((DateTime.Now - _lastWeatherRead).TotalSeconds >= 60)
-        {
-            _lastWeatherRead = DateTime.Now;
-            RefreshWeather();
-        }
+        RefreshWeather();
     }
 
     /// <summary>CI 的虚拟当前时间（含时间偏移）。课前预烘要跟大屏用同一口钟。</summary>
@@ -2501,16 +2562,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         return null;
     }
 
-    private ClassSummary BuildSummary()
-    {
-        return new ClassSummary
-        {
-            ClassName = _currentClassName,
-            Normal = _counter.NormalCount,
-            Noisy = _counter.NoisyCount
-        };
-    }
-
     private void OnTimeStateChanged(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(() =>
@@ -2518,33 +2569,29 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             try
             {
                 var lessonsService = _serviceProvider.GetRequiredService<ILessonsService>();
+                if (!IsWindowVisible) return;
                 var state = lessonsService.CurrentState;
                 var subjectName = lessonsService.CurrentSubject?.Name ?? "";
 
                 if (state == ClassIsland.Shared.Enums.TimeState.OnClass)
                 {
-                    // 课程切换 → 保存上一节总结
-                    if (!string.IsNullOrEmpty(_currentClassName) && _currentClassName != subjectName)
-                    {
-                        var summary = BuildSummary();
-                        if (summary.Normal > 0 || summary.Noisy > 0) _classSummaries.Add(summary);
-                    }
+                    var start = LookupActualClassStart(subjectName);
+                    if (!_isInBreak && _classStartTime != DateTime.MinValue && _currentClassName == subjectName
+                        && (start is null || start == _classStartTime)) return;
                     _currentClassName = subjectName;
                     _counter.SetBreak(false);
                     _counter.StartNewClass();
-                    _classStartTime = LookupActualClassStart(subjectName) ?? NowVirtual;
+                    _classStartTime = start ?? NowVirtual;
                     _isInBreak = false;
+                    _decibelService.SetCountingBlocked(IsInProtection(), newPeriod: true);
                     UpdateNoisyDisplay();
                     UpdateRecording();
                 }
                 else if (state == ClassIsland.Shared.Enums.TimeState.Breaking)
                 {
-                    if (!string.IsNullOrEmpty(_currentClassName) && (_counter.NormalCount > 0 || _counter.NoisyCount > 0))
-                    {
-                        _classSummaries.Add(BuildSummary());
-                    }
                     _counter.SetBreak(true);
                     _isInBreak = true;
+                    _decibelService.SetCountingBlocked(true, newPeriod: true);
                     UpdateNoisyDisplay();
                     UpdateRecording();
                 }
@@ -2676,15 +2723,6 @@ internal class TimeSlot
     public string? SubjectName { get; set; }
 }
 
-/// <summary>
-/// 一节课的吵闹记录摘要（课间/换课时显示用）。
-/// </summary>
-internal class ClassSummary
-{
-    public string ClassName { get; set; } = "";
-    public int Normal { get; set; }
-    public int Noisy { get; set; }
-}
 
 /// <summary>
 /// 计数区域的单个显示片段（带颜色，用于一般/吵闹不同色）。

@@ -50,7 +50,7 @@
       全都叫 1.1.1.7，结果希沃上装错包都判断不出来是包的问题还是系统的问题）。
       五位号 ClassIsland 能正常加载、日志里照原样显示；而它的更新检查走 Version.TryParse，
       五位号解析失败会被自动跳过 —— 内部开发版天然流不出去。
-      另外 devbuild.txt 里记着上一次的号，换个四位号（如 1.2.0.0）自动从 .1 重新数。
+      devbuild.txt 保存最近已发布的四位基线和计数，发布后手工切换。
 
       要出对外那份：dotnet build -c Release -t:Rebuild -p:DevBuild=0
     -->
@@ -79,15 +79,15 @@
                 var version = baseVersion;
                 if (!IsRelease)
                 {
-                    var count = 1;
-                    if (System.IO.File.Exists(CounterFile))
-                    {
-                        var saved = System.IO.File.ReadAllLines(CounterFile);
-                        // 存着上一个四位号与它数到第几：换了四位号就从 .1 重新数
-                        if (saved.Length >= 2 && saved[0].Trim() == baseVersion &&
-                            int.TryParse(saved[1].Trim(), out var last))
-                            count = last + 1;
-                    }
+                    // 新检出的源码没有本机计数文件，用最近已发布的基线初始化。
+                    var saved = System.IO.File.Exists(CounterFile)
+                        ? System.IO.File.ReadAllLines(CounterFile)
+                        : new[] { "1.2.4.0", "17" };
+                    if (saved.Length < 2 || !Version.TryParse(saved[0].Trim(), out var baseline) ||
+                        baseline.Revision < 0 || !int.TryParse(saved[1].Trim(), out var last) || last < 0)
+                        throw new Exception("devbuild.txt 应为最近发布的四位版本号和非负计数");
+                    baseVersion = baseline.ToString();
+                    var count = checked(last + 1);
                     version = baseVersion + "." + count;
                     System.IO.File.WriteAllLines(CounterFile, new[] { baseVersion, count.ToString() });
                 }

@@ -52,31 +52,55 @@ public static class CiWeatherReader
         return WeatherTextCn.TryGetValue(padded, out var text) ? text : null;
     }
 
-    /// <summary>
-    /// 从 CI Settings.json 读取天气缓存，返回 (天气码, 温度文本, 预警列表)。
-    /// 文件缺失/字段缺失时返回空值，不抛异常。
-    /// </summary>
-    /// <remarks>
-    /// CI 写入的 LastWeatherInfo 键名是小写（current.weather / temperature / alerts[].title 等），
-    /// 为兼容大小写不一致，统一用大小写不敏感查找；天气码补前导零（"2" → "02"）匹配 weathercn 两位码。
-    /// </remarks>
+    internal sealed class Snapshot
+    {
+        internal bool Retry;
+        internal string? Code, Temperature;
+        internal List<AlertInfo> Alerts = new();
+        internal int[]? Minutes, Hours;
+        internal (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin) Daily;
+        internal string? Rain => Code is null ? null : ComputeRainReminder(Minutes, Hours, Code);
+    }
+
     public static (string? WeatherCode, string? Temperature, List<AlertInfo> Alerts) ReadLastWeather(string settingsPath)
     {
+        var s = ReadSnapshot(settingsPath);
+        return (s.Code, s.Temperature, s.Alerts);
+    }
+
+    public static (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin)
+        ReadDailyTemperatures(string settingsPath, DateTimeOffset? now = null)
+        => ReadSnapshot(settingsPath, now).Daily;
+
+    internal static Snapshot ReadSnapshot(string settingsPath, DateTimeOffset? now = null)
+    {
+        var reference = now ?? DateTimeOffset.Now;
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-            var root = doc.RootElement;
-            if (!TryGetProp(root, "LastWeatherInfo", out var lw)) return (null, null, new());
-            if (!TryGetProp(lw, "current", out var current)) return (null, null, new());
+            if (!TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)
+                || !long.TryParse(GetStr(lw, "updateTime"), out var stamp) || stamp <= 0) return new();
+            var updated = DateTimeOffset.FromUnixTimeMilliseconds(stamp).ToOffset(reference.Offset);
+            var age = reference - updated;
+            if (age < TimeSpan.Zero || age > TimeSpan.FromHours(36)) return new();
 
-            var code = TryGetProp(current, "weather", out var w) ? w.GetString() : null;
-            if (!string.IsNullOrEmpty(code)) code = code.PadLeft(2, '0'); // "2" → "02"
+            var data = new Snapshot();
+            if (TryGetProp(lw, "forecastDaily", out var daily) && TryGetProp(daily, "temperature", out var temperature)
+                && TryGetProp(temperature, "value", out var days) && days.ValueKind == JsonValueKind.Array)
+            {
+                int i = (reference.Date - updated.Date).Days;
+                double? Temp(int day, string field) => day < days.GetArrayLength() ? ReadTempNumber(days[day], field) : null;
+                data.Daily = (Temp(i, "from"), Temp(i, "to"), Temp(i + 1, "from"), Temp(i + 1, "to"));
+            }
 
-            var temp = TryGetProp(current, "temperature", out var t)
-                && TryGetProp(t, "value", out var tv)
-                ? tv.GetString()
-                : null;
-
+            // 实况、天气预警及短时降水使用更短的有效期。
+            if (age > TimeSpan.FromHours(2)) return data;
+            if (TryGetProp(lw, "current", out var current))
+            {
+                var code = GetStr(current, "weather");
+                if (!string.IsNullOrWhiteSpace(code)) data.Code = code.PadLeft(2, '0');
+                if (TryGetProp(current, "temperature", out var t)) data.Temperature = GetStr(t, "value");
+            }
             var alerts = new List<AlertInfo>();
             if (TryGetProp(lw, "alerts", out var alertsEl) && alertsEl.ValueKind == JsonValueKind.Array)
             {
@@ -93,55 +117,19 @@ public static class CiWeatherReader
                     });
                 }
             }
-            return (code, temp, alerts);
+            data.Alerts = alerts;
+            if (TryGetProp(lw, "minutely", out var min) && TryGetProp(min, "precipitation", out var prec)
+                && TryGetProp(prec, "value", out var mv) && mv.ValueKind == JsonValueKind.Array)
+                data.Minutes = ReadIntArray(mv)?.Skip((int)age.TotalMinutes).ToArray();
+            if (TryGetProp(lw, "forecastHourly", out var hourly) && TryGetProp(hourly, "weather", out var weather)
+                && TryGetProp(weather, "value", out var hv) && hv.ValueKind == JsonValueKind.Array)
+                data.Hours = ReadIntArray(hv)?.Skip((int)age.TotalHours).ToArray();
+            return data;
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
-            return (null, null, new());
-        }
-    }
-
-    /// <summary>
-    /// 从 CI 缓存读每日预报温度（今天 / 明天）。返回（今日最高, 今日最低, 明日最高, 明日最低），缺数据为 null。
-    /// forecastDaily.temperature.value[i] 是 {{from:最高, to:最低}}，下标 0 = 今天，1 = 明天。
-    /// </summary>
-    public static (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin)
-        ReadDailyTemperatures(string settingsPath, DateTimeOffset? now = null)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-            if (!TryGetProp(doc.RootElement, "LastWeatherInfo", out var lw)) return (null, null, null, null);
-
-            // 预报没有逐日日期，只能靠数组索引认今天/明天；数据超过 36 小时没刷新就整体错位，宁可不提醒
-            if (TryGetProp(lw, "updateTime", out var updateEl) && updateEl.ValueKind == JsonValueKind.Number
-                && updateEl.TryGetInt64(out var updateUnixMs) && updateUnixMs > 0)
-            {
-                var updated = DateTimeOffset.FromUnixTimeMilliseconds(updateUnixMs).ToLocalTime();
-                var reference = now ?? DateTimeOffset.Now;
-                if (reference - updated > TimeSpan.FromHours(36)) return (null, null, null, null);
-            }
-
-            if (!TryGetProp(lw, "forecastDaily", out var daily)) return (null, null, null, null);
-            if (!TryGetProp(daily, "temperature", out var temperature)) return (null, null, null, null);
-            if (!TryGetProp(temperature, "value", out var values) || values.ValueKind != JsonValueKind.Array)
-                return (null, null, null, null);
-
-            var days = new List<(double? Max, double? Min)>();
-            foreach (var item in values.EnumerateArray())
-            {
-                if (days.Count >= 2) break;
-                days.Add((ReadTempNumber(item, "from"), ReadTempNumber(item, "to")));
-            }
-
-            if (days.Count == 0) return (null, null, null, null);
-            var today = days[0];
-            var tomorrow = days.Count > 1 ? days[1] : (null, null);
-            return (today.Max, today.Min, tomorrow.Max, tomorrow.Min);
-        }
-        catch
-        {
-            return (null, null, null, null);
+            System.Diagnostics.Debug.WriteLine($"Weather: {ex.GetType().Name}");
+            return new() { Retry = ex is IOException or JsonException };
         }
     }
 
@@ -149,7 +137,7 @@ public static class CiWeatherReader
     {
         if (element.ValueKind != JsonValueKind.Object || !TryGetProp(element, name, out var value)) return null;
         var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
-        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) ? parsed : null;
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) ? parsed : null;
     }
 
     /// <summary>weathercn 天气码中「降水」类码（雨/雪/冻雨，雾/霾/沙尘不算）。用于未来降雨提醒。</summary>
@@ -178,33 +166,10 @@ public static class CiWeatherReader
         return ComputeRainHours(minutely, hourly);
     }
 
-    /// <summary>读取 CI Settings.json 中的分钟级/小时级降水数据（读取失败返回 (null, null)）。</summary>
     private static (int[]? Minutely, int[]? Hourly) ReadRainArrays(string settingsPath)
     {
-        try
-        {
-            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-            var root = doc.RootElement;
-            if (!TryGetProp(root, "LastWeatherInfo", out var lw)) return (null, null);
-
-            int[]? minutely = null;
-            if (TryGetProp(lw, "minutely", out var minEl)
-                && TryGetProp(minEl, "precipitation", out var precEl)
-                && TryGetProp(precEl, "value", out var mv) && mv.ValueKind == JsonValueKind.Array)
-                minutely = ReadIntArray(mv);
-
-            int[]? hourly = null;
-            if (TryGetProp(lw, "forecastHourly", out var fhEl)
-                && TryGetProp(fhEl, "weather", out var whEl)
-                && TryGetProp(whEl, "value", out var hv) && hv.ValueKind == JsonValueKind.Array)
-                hourly = ReadIntArray(hv);
-
-            return (minutely, hourly);
-        }
-        catch
-        {
-            return (null, null);
-        }
+        var s = ReadSnapshot(settingsPath);
+        return (s.Minutes, s.Hours);
     }
 
     /// <summary>
@@ -229,18 +194,11 @@ public static class CiWeatherReader
                 return end + 1 < minutely.Count ? $"降水预计 {end + 1} 分钟后结束" : null;
             }
 
-            // 现在没下：先跳过最前面 10 分钟（分钟级数据常比当前天气早一步），再找开始点
-            var from = Math.Min(10, minutely.Count);
+            // 仅略过与当前无雨冲突的开头连续雨段，不漏掉前十分钟的干转湿。
+            int from = 0;
+            while (from < minutely.Count && minutely[from] > 0) from++;
             for (var i = from; i < minutely.Count; i++)
-            {
-                if (minutely[i] <= 0) continue;
-                return $"降水预计 {i} 分钟后开始";
-            }
-            for (var i = 0; i < from; i++)
-            {
-                if (minutely[i] <= 0) continue;
-                return $"降水预计 {Math.Max(1, i)} 分钟后开始";
-            }
+                if (minutely[i] > 0) return $"降水预计 {i} 分钟后开始";
         }
 
         // 小时级只用来补「还没开始」的情况；正在降水时小时级给不出结束时间，不硬凑
@@ -282,13 +240,15 @@ public static class CiWeatherReader
     {
         var list = new List<int>();
         foreach (var v in el.EnumerateArray())
-            if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n))
-                list.Add(n);
+        {
+            if (!int.TryParse(v.ToString(), out var n)) return null;
+            list.Add(n);
+        }
         return list.ToArray();
     }
 
     private static string? GetStr(JsonElement el, string name)
-        => TryGetProp(el, name, out var p) ? p.GetString() : null;
+        => TryGetProp(el, name, out var p) && p.ValueKind is JsonValueKind.Number or JsonValueKind.String ? p.ToString() : null;
 
     /// <summary>大小写不敏感地查找 JSON 属性（CI 写入的键名大小写不固定）。</summary>
     private static bool TryGetProp(JsonElement el, string name, out JsonElement value)

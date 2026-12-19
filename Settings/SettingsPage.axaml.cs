@@ -119,6 +119,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         Embedded = embedded;
         _settings = Plugin.Settings!;
         _earthquakePluginAvailable = CheckEarthquakePlugin();
+        _earthquakeCheck.Tick += RefreshEarthquakeAvailability;
         try { _clockViewModel = Plugin.ServiceProvider?.GetService<FullScreenClockViewModel>(); } catch { }
         if (!Embedded)
         {
@@ -136,6 +137,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         // CI 每打开一次设置页都可能新建一个页面，不摘的话旧页面永远活着，还接着干 UI 活。
         Loaded += (_, _) =>
         {
+            RefreshEarthquakeAvailability(null, EventArgs.Empty);
+            _earthquakeCheck.Start();
             _previewSurface?.ResumeVisualWork();
             HookPositionLimits();
             HookLayoutSliders();
@@ -151,10 +154,14 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         };
         Unloaded += (_, _) =>
         {
+            _earthquakeCheck.Stop();
             _previewSurface?.SuspendVisualWork();
             UnhookPositionLimits();
             StopLayoutAdjust();
             UnsubscribeSharedEvents();
+            _settingsUnlocked = false;
+            NewPassword = ConfirmPassword = "";
+            PasswordActionStatus = "";
         };
 
         if (Embedded) ApplyEmbeddedLayout();
@@ -194,6 +201,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public bool ShowAlgorithmPrompt =>
         !Embedded
         && !ShowLetterPrompt
+        && !IsRecordParamsLocked
         && !_settings.AlgorithmChoicePrompted
         && AlgorithmChoiceReporter.IsCollectionOpen;
 
@@ -228,29 +236,19 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     public bool AlgorithmShareChecked
     {
-        get => _settings.ShareAlgorithmChoice;
-        set
-        {
-            if (_settings.ShareAlgorithmChoice == value) return;
-            _settings.ShareAlgorithmChoice = value;
-            OnPropertyChanged(nameof(AlgorithmShareChecked));
-            NotifyPromptPanel();
-        }
+        get => ShareAlgorithmChoice;
+        set => ShareAlgorithmChoice = value;
     }
 
     private void SetAlgorithmChoice(int version)
     {
-        if (_settings.NoiseAlgorithmVersion == version) return;
+        if (IsRecordParamsLocked || _settings.NoiseAlgorithmVersion == version) return;
         _settings.NoiseAlgorithmVersion = version;
         if (version == 3 && string.IsNullOrEmpty(_settings.V3ChosenAtUtc))
             _settings.V3ChosenAtUtc = DateTimeOffset.UtcNow.ToString("O");
         else if (version == 2)
             _settings.V3ChosenAtUtc = "";
-        OnPropertyChanged(nameof(AlgorithmChoiceIsV3));
-        OnPropertyChanged(nameof(AlgorithmChoiceIsV2));
-        OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
-        OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
-        OnPropertyChanged(nameof(NoisyPromotionRuleText));
+        AlgorithmChoiceReporter.TrySend(_settings);
     }
 
     private void LetterDismiss_Click(object? sender, RoutedEventArgs e)
@@ -262,6 +260,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void AlgorithmConfirm_Click(object? sender, RoutedEventArgs e)
     {
+        if (IsRecordParamsLocked) return;
+        _settings.AlgorithmUploadConsent ??= false;
         _settings.AlgorithmChoicePrompted = true;
         Plugin.SaveSettings();
         AlgorithmChoiceReporter.TrySend(_settings);
@@ -286,6 +286,22 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         _settings.PropertyChanged -= OnSettingsPropertyChanged;
         _settings.PropertyChanged += OnSettingsPropertyChanged;
         NotifyGlassAppearance();
+        RaiseLockStateChanged();
+        NotifyAlgorithmSettings();
+    }
+
+    private void NotifyAlgorithmSettings()
+    {
+        OnPropertyChanged(nameof(AlgorithmChoiceIsV3));
+        OnPropertyChanged(nameof(AlgorithmChoiceIsV2));
+        OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
+        OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
+        OnPropertyChanged(nameof(RecordRulesHeader));
+        OnPropertyChanged(nameof(NoisyPromotionRuleText));
+        OnPropertyChanged(nameof(ShareAlgorithmChoice));
+        OnPropertyChanged(nameof(AlgorithmShareChecked));
+        OnPropertyChanged(nameof(IsCollectionOpen));
+        NotifyPromptPanel();
     }
 
     private void UnsubscribeSharedEvents()
@@ -335,13 +351,26 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             OnPropertyChanged(nameof(NoisyPromotionRuleText));
             return;
         }
-        else if (e.PropertyName is nameof(PluginSettings.NoiseAlgorithmVersion))
+        else if (e.PropertyName is nameof(PluginSettings.NoiseAlgorithmVersion) or nameof(PluginSettings.ShareAlgorithmChoice)
+            or nameof(PluginSettings.AlgorithmChoicePrompted) or nameof(PluginSettings.Satisfaction) or nameof(PluginSettings.V3ChosenAtUtc))
         {
-            OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
-            OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
-            OnPropertyChanged(nameof(NoisyPromotionRuleText));
+            NotifyAlgorithmSettings();
             return;
         }
+        else if (e.PropertyName is nameof(PluginSettings.SettingsPasswordHash) or nameof(PluginSettings.SettingsPasswordSalt)
+            or nameof(PluginSettings.ProtectedSections) or nameof(PluginSettings.LockWithManagementPassword)
+            or nameof(PluginSettings.ManagementPasswordLevel))
+        {
+            if (e.PropertyName is nameof(PluginSettings.SettingsPasswordHash) or nameof(PluginSettings.SettingsPasswordSalt))
+                _settingsUnlocked = false;
+            RaiseLockStateChanged();
+            RaiseProtectChanged();
+            OnPropertyChanged(nameof(LockWithManagementPassword));
+            OnPropertyChanged(nameof(ManagementPasswordLevelIndex));
+            return;
+        }
+        else if (e.PropertyName is nameof(PluginSettings.AutoGlassRecovery))
+            OnPropertyChanged(nameof(AutoGlassRecovery));
         else if (e.PropertyName is nameof(PluginSettings.AutoGlassFallback))
             OnPropertyChanged(nameof(AutoGlassFallback));
         else if (e.PropertyName is nameof(PluginSettings.DisplayRegion) or nameof(PluginSettings.VisibleWidthPercent))
@@ -354,7 +383,59 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             OnPropertyChanged(nameof(IsFullScreen));
         }
 
+        else if (e.PropertyName is nameof(PluginSettings.ShowEarthquakeReminder))
+            OnPropertyChanged(nameof(ShowEarthquakeReminder));
+        else if (e.PropertyName is nameof(PluginSettings.FlipClockEnabled))
+        {
+            // 掉帧降级会自动把翻页时钟切回单行（SwitchToClassicClock 改的就是这个设置），复选框要跟着变
+            OnPropertyChanged(nameof(FlipClockEnabled));
+        }
+        else if (e.PropertyName is nameof(PluginSettings.DateDisplayMode))
+        {
+            OnPropertyChanged(nameof(DateDisplayModeIndex));
+        }
+        else if (e.PropertyName is nameof(PluginSettings.BackgroundColor) or nameof(PluginSettings.FontColor)
+            or nameof(PluginSettings.ProgressColor) or nameof(PluginSettings.CourseInfoColor)
+            or nameof(PluginSettings.NoiseTitleColor))
+        {
+            // 主题跟随 / 背景明暗切换时 ClockThemeApplier 会自动重写这些颜色，颜色选择器要跟着变
+            NotifyThemeColors(e.PropertyName!);
+        }
+
         SchedulePreviewSync();
+    }
+
+    /// <summary>把某个被自动重写的主题颜色同步到设置页的颜色选择器（值/画刷/hex 三个绑定一起通知）。</summary>
+    private void NotifyThemeColors(string propertyName)
+    {
+        switch (propertyName)
+        {
+            case nameof(PluginSettings.BackgroundColor):
+                OnPropertyChanged(nameof(BackgroundColorValue));
+                OnPropertyChanged(nameof(BackgroundColorBrush));
+                OnPropertyChanged(nameof(BackgroundColorHex));
+                break;
+            case nameof(PluginSettings.FontColor):
+                OnPropertyChanged(nameof(FontColorValue));
+                OnPropertyChanged(nameof(FontColorBrush));
+                OnPropertyChanged(nameof(FontColorHex));
+                break;
+            case nameof(PluginSettings.ProgressColor):
+                OnPropertyChanged(nameof(ProgressColorValue));
+                OnPropertyChanged(nameof(ProgressColorBrush));
+                OnPropertyChanged(nameof(ProgressColorHex));
+                break;
+            case nameof(PluginSettings.CourseInfoColor):
+                OnPropertyChanged(nameof(CourseInfoColorValue));
+                OnPropertyChanged(nameof(CourseInfoColorBrush));
+                OnPropertyChanged(nameof(CourseInfoColorHex));
+                break;
+            case nameof(PluginSettings.NoiseTitleColor):
+                OnPropertyChanged(nameof(NoiseTitleColorValue));
+                OnPropertyChanged(nameof(NoiseTitleColorBrush));
+                OnPropertyChanged(nameof(NoiseTitleColorHex));
+                break;
+        }
     }
 
     // ===== 右栏的实时预览 =====
@@ -480,8 +561,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         set
         {
             if (_settings.DisplayRegion == value) return;
-            BeginLayoutAdjust();   // 换区域要整面重排，先把玻璃冻结一下
-            _settings.DisplayRegion = value;
+            _settings.DisplayRegion = value;   // 换区域的过渡由 ClockSurface 截旧画面淡出，不再先冻结成白线
+
             OnPropertyChanged(nameof(DisplayRegionIndex));
             OnPropertyChanged(nameof(IsHalfScreen));
             OnPropertyChanged(nameof(IsFullScreen));
@@ -702,6 +783,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             });
             if (file is null) return;
             await using var stream = await file.OpenWriteAsync();
+            if (IsMigrationLocked) return;
             stream.SetLength(0);
             await SettingsMigration.ExportAsync(stream, _settings);
             SettingsMigrationStatus.Text = "设置已导出。";
@@ -734,6 +816,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             });
             if (files.Count == 0) return;
             await using var stream = await files[0].OpenReadAsync();
+            if (IsMigrationLocked) return;
             await SettingsMigration.QueueAsync(stream, folder, _settings);
             SettingsMigrationStatus.Text = "重启 ClassIsland 后应用导入的设置，原设置会自动备份。";
         }
@@ -770,6 +853,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
                 var version = PluginVersion.Current;
                 var configured = (GlassMode)_settings.GlassMode;
                 var automatic = _settings.AutoGlassFallback;
+                var recovery = _settings.AutoGlassRecovery;
                 var reduced = IsGlassResolutionReduced;
                 var enabled = _settings.BackgroundEnabled;
                 var region = _settings.DisplayRegion;
@@ -788,6 +872,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
                         设置玻璃模式 = {configured}
                         当前玻璃模式 = {effective?.ToString() ?? "大屏未显示"}
                         自动降级启用 = {automatic}
+                        自动恢复启用 = {recovery}
                         液态玻璃降低清晰度 = {reduced}
                         显示区域 = {region}（0 全屏，1 左半屏，2 右半屏）
                         可见宽度 = {width}%
@@ -813,6 +898,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     }
 
     // ===== 玻璃底 =====
+
+    public bool AutoGlassRecovery
+    {
+        get => _settings.AutoGlassRecovery;
+        set => _settings.AutoGlassRecovery = value;
+    }
 
     public bool AutoGlassFallback
     {
@@ -1506,43 +1597,34 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public int NoiseAlgorithmVersionIndex
     {
         get => _settings.NoiseAlgorithmVersion == 2 ? 0 : 1;
-        set
-        {
-            var version = value == 0 ? 2 : 3;
-            if (_settings.NoiseAlgorithmVersion == version) return;
-            _settings.NoiseAlgorithmVersion = version;
-            // 切到 V3 记下时间（满 30 天问满意度）；切回 V2 清掉，下次再选重新计时
-            if (version == 3 && string.IsNullOrEmpty(_settings.V3ChosenAtUtc))
-                _settings.V3ChosenAtUtc = DateTimeOffset.UtcNow.ToString("O");
-            else if (version == 2)
-                _settings.V3ChosenAtUtc = "";
-            OnPropertyChanged(nameof(NoiseAlgorithmVersionIndex));
-            OnPropertyChanged(nameof(IsNoiseAlgorithmV3));
-            OnPropertyChanged(nameof(RecordRulesHeader));
-            OnPropertyChanged(nameof(ShowSatisfactionPrompt));
-            OnPropertyChanged(nameof(ShowReleaseNotesPanel));
-        }
+        set { if (value is 0 or 1) SetAlgorithmChoice(value == 0 ? 2 : 3); }
     }
 
     public bool IsNoiseAlgorithmV3 => _settings.NoiseAlgorithmVersion != 2;
+
+    public bool IsCollectionOpen => AlgorithmChoiceReporter.IsCollectionOpen;
+    public string UploadExplanation => "勾选即同意通过 HTTP 明文上传随机设备标识、算法、插件版本、满意度（含未回答状态）、上报原因和 UTC 时间。不含课程、音量或设备名称。首次同意、算法或满意度变化时上报，同日无变化不重复上传。跨日后首次启动再报，失败后可重试。收集至北京时间 2027 年 3 月 22 日结束，可随时取消。";
 
     public bool ShareAlgorithmChoice
     {
         get => _settings.ShareAlgorithmChoice;
         set
         {
-            if (_settings.ShareAlgorithmChoice == value) return;
+            if (_settings.ShareAlgorithmChoice == value || (value && (IsRecordParamsLocked || !IsCollectionOpen))) return;
             _settings.ShareAlgorithmChoice = value;
-            OnPropertyChanged(nameof(ShareAlgorithmChoice));
-            if (value) AlgorithmChoiceReporter.TrySend(_settings);   // 勾选后先上传一次
+            Plugin.SaveSettings();
+            if (value) AlgorithmChoiceReporter.TrySend(_settings);
         }
     }
+
+    private void RevokeUpload_Click(object? sender, RoutedEventArgs e) => ShareAlgorithmChoice = false;
 
     private void SatisfactionGood_Click(object? sender, RoutedEventArgs e) => AnswerSatisfaction(1);
     private void SatisfactionBad_Click(object? sender, RoutedEventArgs e) => AnswerSatisfaction(0);
 
     private void AnswerSatisfaction(int value)
     {
+        if (!ShowSatisfactionPrompt) return;
         _settings.Satisfaction = value;
         Plugin.SaveSettings();
         AlgorithmChoiceReporter.TrySend(_settings);
@@ -1969,13 +2051,13 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public bool IsRecordParamsEditable => !IsSectionLocked(SettingsSection.RecordParams);
     public bool IsAppearanceEditable => !IsSectionLocked(SettingsSection.Appearance);
     public bool IsNotifyEditable => !IsSectionLocked(SettingsSection.Notify);
-    public bool IsMigrationEditable => true;   // 设置迁移不开放上锁
+    public bool IsMigrationEditable => !IsAnySectionLocked;
 
     public bool IsShowSwitchesLocked => IsSectionLocked(SettingsSection.ShowSwitches);
     public bool IsRecordParamsLocked => IsSectionLocked(SettingsSection.RecordParams);
     public bool IsAppearanceLocked => IsSectionLocked(SettingsSection.Appearance);
     public bool IsNotifyLocked => IsSectionLocked(SettingsSection.Notify);
-    public bool IsMigrationLocked => false;
+    public bool IsMigrationLocked => IsAnySectionLocked;
 
     /// <summary>用 CI 管理密码解锁时要求的等级：0=用户，1=管理员。</summary>
     public int ManagementPasswordLevelIndex
@@ -2000,6 +2082,16 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public bool IsAnySectionLocked =>
         IsSectionLocked(SettingsSection.ShowSwitches) || IsSectionLocked(SettingsSection.RecordParams)
         || IsSectionLocked(SettingsSection.Appearance) || IsSectionLocked(SettingsSection.Notify);
+
+    public bool CanUnlockViaCi => !_settingsUnlocked && _settings.LockWithManagementPassword && NeedsManagementPassword;
+
+    public bool CanEditProtection => _settingsUnlocked;
+
+    /// <summary>已设密码但还没解锁：显示「先解锁再改勾选」的提示。</summary>
+    public bool ProtectionLocked => HasSettingsPassword && !_settingsUnlocked;
+
+    /// <summary>能不能改「也接受 CI 管理密码」那组选项。</summary>
+    public bool CanEditManagementPasswordOption => _settingsUnlocked && NeedsManagementPassword;
 
     public string SettingsLockHint => "部分设置受密码保护，解锁后才能修改";
 
@@ -2084,6 +2176,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         OnPropertyChanged(nameof(IsNotifyLocked));
         OnPropertyChanged(nameof(IsMigrationLocked));
         OnPropertyChanged(nameof(IsAnySectionLocked));
+        OnPropertyChanged(nameof(CanEditProtection));
+        OnPropertyChanged(nameof(ProtectionLocked));
+        OnPropertyChanged(nameof(CanEditManagementPasswordOption));
+        OnPropertyChanged(nameof(CanUnlockViaCi));
+        OnPropertyChanged(nameof(ManagementPasswordHint));
+        NotifyPromptPanel();
     }
 
     private static bool ComputeNeedsManagementPassword()
@@ -2102,17 +2200,17 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         }
     }
 
-    /// <summary>点「解锁」：有插件密码就用插件密码，否则走 CI 的授权流程。</summary>
+    // 选择 CI 认证仅用于解锁面板；修改和清除插件密码必须验证原密码。
     private async void UnlockSettings_Click(object? sender, RoutedEventArgs e)
     {
         try
         {
-            if (HasSettingsPassword)
+            if (HasSettingsPassword && sender is not Button { Tag: "ci" })
             {
-                if (!await PromptPluginPasswordAsync("请输入设置密码解锁")) return;
+                if (!await PromptPluginPasswordAsync("请输入设置密码解锁") || !IsLoaded) return;
                 _settingsUnlocked = true;
                 RaiseLockStateChanged();
-                PasswordActionStatus = "已解锁，本次运行内不再询问";
+                PasswordActionStatus = "已解锁，离开本页后重新上锁";
                 return;
             }
 
@@ -2121,11 +2219,11 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             if (mgmt is null) return;
             // 用设置里选的等级：0=用户认证，1=管理员认证（管理员凭据为空时 CI 自己回退到用户凭据）
             var level = _settings.ManagementPasswordLevel == 1 ? AuthorizeLevel.Admin : AuthorizeLevel.User;
-            if (!await mgmt.AuthorizeByLevel(level).ConfigureAwait(true)) return;
+            if (!await mgmt.AuthorizeByLevel(level).ConfigureAwait(true) || !IsLoaded || !CanUnlockViaCi) return;
 
             _settingsUnlocked = true;
             RaiseLockStateChanged();
-            PasswordActionStatus = "已解锁，本次运行内不再询问";
+            PasswordActionStatus = "已解锁，离开本页后重新上锁";
         }
         catch (Exception ex)
         {
@@ -2173,6 +2271,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         NewPassword = "";
         ConfirmPassword = "";
         Plugin.SaveSettings();
+        _settingsUnlocked = true;
         RaiseLockStateChanged();
         PasswordActionStatus = "密码已保存";
     }
@@ -2195,6 +2294,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         _settings.SettingsPasswordHash = hash;
         _settings.SettingsPasswordSalt = salt;
         Plugin.SaveSettings();
+        _settingsUnlocked = true;
         RaiseLockStateChanged();
         PasswordActionStatus = "密码已修改";
     }
@@ -2211,6 +2311,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         _settings.SettingsPasswordHash = "";
         _settings.SettingsPasswordSalt = "";
         _settings.ProtectedSections = 0;
+        _settings.LockWithManagementPassword = false;
+        _settingsUnlocked = false;
         Plugin.SaveSettings();
         RaiseLockStateChanged();
         OnPropertyChanged(nameof(ProtectShowSwitches));
@@ -2240,21 +2342,38 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     /// <summary>地震提醒（读「地震预警」插件的实时状态，在时钟正上方弹出）。</summary>
     public bool ShowEarthquakeReminder
     {
-        get => _settings.ShowEarthquakeReminder;
-        set { _settings.ShowEarthquakeReminder = value; OnPropertyChanged(nameof(ShowEarthquakeReminder)); }
+        get => IsEarthquakePluginAvailable && _settings.ShowEarthquakeReminder;
+        set { if (!IsEarthquakePluginAvailable) return; _settings.ShowEarthquakeReminder = value; OnPropertyChanged(nameof(ShowEarthquakeReminder)); }
     }
 
     /// <summary>
     /// 「地震预警」插件装了没。没装时地震提醒那一项置灰、下方给出提示——
     /// 它只是个通知提供方，没装的话这个开关调了也没有用。
-    /// 设置页是每次打开新建的，构造函数里查一次即可。
+    /// 页面打开期间复查，允许插件延迟注册。
     /// </summary>
     public bool IsEarthquakePluginAvailable => _earthquakePluginAvailable;
 
     /// <summary>没装「地震预警」插件时，在那一项下方给出原因。</summary>
     public bool ShowEarthquakePluginHint => !_earthquakePluginAvailable;
 
-    private readonly bool _earthquakePluginAvailable;
+    private bool _collectionWasOpen = AlgorithmChoiceReporter.IsCollectionOpen;
+    private bool _earthquakePluginAvailable;
+    private readonly DispatcherTimer _earthquakeCheck = new() { Interval = TimeSpan.FromSeconds(5) };
+
+    private void RefreshEarthquakeAvailability(object? sender, EventArgs e)
+    {
+        var available = CheckEarthquakePlugin();
+        if (_collectionWasOpen != IsCollectionOpen)
+        {
+            _collectionWasOpen = IsCollectionOpen;
+            NotifyAlgorithmSettings();
+        }
+        if (_earthquakePluginAvailable == available) return;
+        _earthquakePluginAvailable = available;
+        OnPropertyChanged(nameof(IsEarthquakePluginAvailable));
+        OnPropertyChanged(nameof(ShowEarthquakePluginHint));
+        OnPropertyChanged(nameof(ShowEarthquakeReminder));
+    }
 
     private static bool CheckEarthquakePlugin()
     {

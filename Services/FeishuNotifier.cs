@@ -43,7 +43,7 @@ public class FeishuNotifier
         {
             ("课程", string.IsNullOrWhiteSpace(course) ? "当前无课" : course),
             ("等级", isNoisy ? "吵闹" : "一般"),
-            ("实时音量", smoothedRms.ToString("F4", CultureInfo.InvariantCulture)),
+            ("本段峰值（平滑 RMS）", smoothedRms.ToString("F4", CultureInfo.InvariantCulture)),
             ("时间", DateTime.Now.ToString("HH:mm:ss")),
             ("本节累计", $"一般 {normalCount} 次 · 吵闹 {noisyCount} 次"),
         };

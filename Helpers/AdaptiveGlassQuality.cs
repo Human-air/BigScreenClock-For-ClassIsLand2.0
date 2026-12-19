@@ -10,6 +10,8 @@ internal sealed class AdaptiveGlassQuality
     internal const double StallMilliseconds = 1000;
     internal const double ReducedScale = 0.65;
     private const int RequiredSignals = 3;
+    private long? _stableSince;
+    private GlassMode _requested;
     private int _slowBakes;
     private int _failedBakes;
     private int _stalls;
@@ -21,13 +23,14 @@ internal sealed class AdaptiveGlassQuality
 
     public void Reset(GlassMode mode)
     {
-        Mode = mode;
+        _requested = Mode = mode;
         Reduced = false;
         ClearSignals();
     }
 
     public void ClearSignals()
     {
+        _stableSince = null;
         _slowBakes = 0;
         _failedBakes = 0;
         _stalls = 0;
@@ -41,6 +44,7 @@ internal sealed class AdaptiveGlassQuality
             _slowBakes = 0;
             _failedBakes = 0;
         }
+        if (failed || milliseconds >= 850) _stableSince = null;
         _lastBake = now;
         _failedBakes = failed ? _failedBakes + 1 : 0;
         _slowBakes = !failed && milliseconds >= 850 ? _slowBakes + 1 : 0;
@@ -52,12 +56,35 @@ internal sealed class AdaptiveGlassQuality
 
     public bool ObserveStall(TimeSpan now)
     {
+        _stableSince = null;
         if (_stalls == 0 || now - _firstStall > TimeSpan.FromSeconds(20))
         {
             _firstStall = now;
             _stalls = 0;
         }
         return ++_stalls >= RequiredSignals;
+    }
+
+    // 每连续稳定一分钟，只试升一级，不能超过用户选择的档位。
+    public bool TryRecover(long nowMs, bool stable)
+    {
+        if (!stable || (Mode == _requested && !Reduced))
+        {
+            _stableSince = null;
+            return false;
+        }
+        _stableSince ??= nowMs;
+        if (nowMs - _stableSince.Value < 60_000) return false;
+        if (Reduced) Reduced = false;
+        else if (Mode == GlassMode.Translucent) Mode = GlassMode.Frosted;
+        else if (Mode == GlassMode.Frosted && _requested == GlassMode.Liquid)
+        {
+            Mode = GlassMode.Liquid;
+            Reduced = true;
+        }
+        else return false;
+        ClearSignals();
+        return true;
     }
 
     public void Lower()

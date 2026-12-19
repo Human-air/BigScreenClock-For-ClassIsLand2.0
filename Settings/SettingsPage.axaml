@@ -174,6 +174,23 @@
                             <ComboBoxItem Content="公历 + 农历"/>
                         </ComboBox>
                     </StackPanel>
+                    <StackPanel Spacing="4">
+                        <CheckBox IsChecked="{Binding ShowEarthquakeReminder}"
+                                  IsEnabled="{Binding IsEarthquakePluginAvailable}"
+                                  FontSize="14"
+                                  ToolTip.Tip="读「地震预警」插件的实时状态，在屏幕上方弹出横波倒计时与震中震级">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock Classes="icon" Text="{ci:LI Activity}" FontSize="13"/>
+                                <TextBlock Text="地震预警" FontSize="14" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </CheckBox>
+                        <TextBlock FontSize="12" TextWrapping="Wrap" Text="独立于「提醒显示」。开启且地震预警插件可用时，才会显示地震提醒。"/>
+                        <!-- 没装「地震预警」插件时：开关置灰，下面说明原因 -->
+                        <TextBlock FontSize="12" TextWrapping="Wrap"
+                                   IsVisible="{Binding ShowEarthquakePluginHint}"
+                                   Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                   Text="请先安装并启用 ClassIsland 插件「地震预警」"/>
+                    </StackPanel>
                     <!-- 提醒显示：标题行即开关，箭头紧跟标题；展开内容用浅色底框包住；折叠状态跨重启记住 -->
                     <StackPanel Orientation="Horizontal" Spacing="2">
                         <CheckBox IsChecked="{Binding ShowReminderPanel}" FontSize="14">
@@ -202,7 +219,7 @@
                             IsVisible="{Binding IsReminderSectionExpanded}">
                         <StackPanel Spacing="6" IsEnabled="{Binding ShowReminderPanel}">
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="16" RowSpacing="2"
-                              RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                              RowDefinitions="Auto,Auto,Auto,Auto">
                             <CheckBox Grid.Row="0" Grid.Column="0" IsChecked="{Binding ShowWeatherReminder}"
                                       FontSize="14">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -245,22 +262,6 @@
                                     <TextBlock Text="二十四节气" FontSize="14" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </CheckBox>
-                            <StackPanel Grid.Row="4" Grid.Column="0" Spacing="4">
-                                <CheckBox IsChecked="{Binding ShowEarthquakeReminder}"
-                                          IsEnabled="{Binding IsEarthquakePluginAvailable}"
-                                          FontSize="14"
-                                          ToolTip.Tip="读「地震预警」插件的实时状态，在屏幕上方弹出横波倒计时与震中震级">
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <TextBlock Classes="icon" Text="{ci:LI Activity}" FontSize="13"/>
-                                        <TextBlock Text="地震预警" FontSize="14" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </CheckBox>
-                                <!-- 没装「地震预警」插件时：开关置灰，下面说明原因 -->
-                                <TextBlock FontSize="12" TextWrapping="Wrap"
-                                           IsVisible="{Binding ShowEarthquakePluginHint}"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                           Text="启用地震预警需先安装 ClassIsland 插件「地震预警」"/>
-                            </StackPanel>
                             <CheckBox Grid.Row="3" Grid.Column="0" IsChecked="{Binding ShowCoolingReminder}"
                                       FontSize="14">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
@@ -460,7 +461,7 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
-                    <TextBlock Text="使用系统默认麦克风采集" FontSize="11"
+                    <TextBlock Text="优先使用系统默认麦克风。若打开失败，大屏音量条会显示备用设备名称。" FontSize="11"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <TextBlock Text="等级阈值 (RMS)（范围 0.001~1.000）" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0"/>
@@ -493,7 +494,7 @@
                         <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding SamplingIntervalSecondsText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="72" TextAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock Grid.Row="5" Grid.ColumnSpan="3"
-                                   Text="超过吵闹 = 「嘈杂」；建议从小到大填写。采样间隔：麦克风每采集多长一段音频算一次读数（0.2 秒 = 每秒 5 次）"
+                                   Text="阈值建议从小到大填写。采样间隔在下次启动监听时生效，表示麦克风每采集多长一段音频算一次读数（0.2 秒 = 每秒 5 次）"
                                    FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                    TextWrapping="Wrap"/>
                     </Grid>
@@ -524,9 +525,9 @@
                             <ComboBoxItem Content="新算法（V3）"/>
                         </ComboBox>
                     </Grid>
-                    <CheckBox Content="上传我的算法选择，帮助开发者了解新算法是否被认可"
+                    <CheckBox IsVisible="{Binding IsCollectionOpen}" Content="同意上传我的算法选择（可选）"
                               IsChecked="{Binding ShareAlgorithmChoice, Mode=TwoWay}" FontSize="13"/>
-                    <TextBlock Text="仅上传所选项和插件版本，每次启动 ClassIsland 上传一次。"
+                    <TextBlock Text="{Binding UploadExplanation}" IsVisible="{Binding IsCollectionOpen}"
                                FontSize="11" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="24,0,0,0"/>
 
@@ -632,6 +633,8 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
+                    <TextBlock Text="• 音量升高时，达到良好、一般、吵闹的阈值才进入对应档位，低于良好为安静。安静滑块限制良好阈值的下限，不单独划档。音量回落时会留出缓冲，避免频繁跳档。" FontSize="13" TextWrapping="Wrap"/>
+                    <TextBlock Text="• 达到吵闹阈值的 1.3 倍显示为嘈杂，计数时仍归入吵闹档。只有一般及以上的时长参与累计。" FontSize="13" TextWrapping="Wrap"/>
                     <TextBlock Text="• 一段噪音累计满「起算底线」（默认 1 秒），段结束时结算一次；未达到底线的短段不计数"
                                FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                     <TextBlock Text="• 一段内音量短暂回落到安静/良好（不超过「回落窗口」，默认 5 秒）又重新吵起，仍并成一次"
@@ -682,7 +685,7 @@
                         <Button Content="导出设置" Click="ExportSettings_Click"/>
                         <Button Content="导入设置" Click="ImportSettings_Click"/>
                     </StackPanel>
-                    <TextBlock Text="导入与导出端均需 1.2.3.0 或更高版本。"
+                    <TextBlock Text="正式版从 1.2.3.0 起支持迁移，开发版从 1.2.2.0.6 起支持。密码、保护范围、设备标识和上传授权保留本机设置。"
                                FontSize="11" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                     <TextBlock x:Name="SettingsMigrationStatus" TextWrapping="Wrap"/>
@@ -742,27 +745,33 @@
                     <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasSettingsPassword}">
                         <Button Content="修改密码" Click="ChangePassword_Click" Padding="12,4" CornerRadius="6"/>
                         <Button Content="清除密码" Click="ClearPassword_Click" Padding="12,4" CornerRadius="6"/>
+                        <Button Content="解锁" Click="UnlockSettings_Click" IsVisible="{Binding ProtectionLocked}" Padding="12,4" CornerRadius="6"/>
                     </StackPanel>
 
+                    <Button Content="使用 ClassIsland 管理密码解锁" Tag="ci" Click="UnlockSettings_Click" IsVisible="{Binding CanUnlockViaCi}"/>
+                    <Button Content="停止上传我的算法选择" Click="RevokeUpload_Click" IsVisible="{Binding ShareAlgorithmChoice}"/>
                     <TextBlock Text="{Binding PasswordActionStatus}" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <TextBlock Text="先点上面的「解锁」输入密码，再改这些勾选" FontSize="12"
+                               IsVisible="{Binding ProtectionLocked}"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <WrapPanel>
-                        <CheckBox IsChecked="{Binding ProtectShowSwitches}" IsEnabled="{Binding HasSettingsPassword}"
+                        <CheckBox IsChecked="{Binding ProtectShowSwitches}" IsEnabled="{Binding CanEditProtection}"
                                   FontSize="13" Content="显示开关" Margin="0,0,16,0"/>
-                        <CheckBox IsChecked="{Binding ProtectRecordParams}" IsEnabled="{Binding HasSettingsPassword}"
+                        <CheckBox IsChecked="{Binding ProtectRecordParams}" IsEnabled="{Binding CanEditProtection}"
                                   FontSize="13" Content="记录参数" Margin="0,0,16,0"/>
-                        <CheckBox IsChecked="{Binding ProtectAppearance}" IsEnabled="{Binding HasSettingsPassword}"
+                        <CheckBox IsChecked="{Binding ProtectAppearance}" IsEnabled="{Binding CanEditProtection}"
                                   FontSize="13" Content="外观" Margin="0,0,16,0"/>
-                        <CheckBox IsChecked="{Binding ProtectNotify}" IsEnabled="{Binding HasSettingsPassword}"
+                        <CheckBox IsChecked="{Binding ProtectNotify}" IsEnabled="{Binding CanEditProtection}"
                                   FontSize="13" Content="飞书推送" Margin="0,0,16,0"/>
                     </WrapPanel>
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <CheckBox IsChecked="{Binding LockWithManagementPassword}" FontSize="13"
-                                  IsEnabled="{Binding NeedsManagementPassword}"
+                                  IsEnabled="{Binding CanEditManagementPasswordOption}"
                                   Content="也接受 ClassIsland 集控的管理密码"
                                   VerticalAlignment="Center"/>
                         <ComboBox SelectedIndex="{Binding ManagementPasswordLevelIndex}" Width="130" FontSize="13"
-                                  IsEnabled="{Binding LockWithManagementPassword}">
+                                  IsEnabled="{Binding CanEditProtection}">
                             <ComboBoxItem Content="用户密码"/>
                             <ComboBoxItem Content="管理员密码"/>
                         </ComboBox>
@@ -927,7 +936,9 @@
                                           IsEnabled="{Binding BackgroundEnabled}"
                                           HorizontalAlignment="Left" VerticalAlignment="Center"/>
                             </Grid>
-                            <TextBlock Text="负载持续偏高时先降低液态玻璃清晰度，再依次切换磨砂、半透明；负载恢复后自动回到原档位。"
+                            <CheckBox Content="负载恢复后自动恢复玻璃画质" FontSize="13"
+                                      IsChecked="{Binding AutoGlassRecovery, Mode=TwoWay}" IsEnabled="{Binding AutoGlassFallback}"/>
+                            <TextBlock Text="负载持续偏高时先降低液态玻璃清晰度，再依次切换到磨砂、半透明。开启自动恢复后，大屏每稳定运行 60 秒尝试恢复一级，直到原档位。关闭后只降不升。"
                                        FontSize="11" TextWrapping="Wrap" Margin="0,0,0,4"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
@@ -1001,13 +1012,13 @@
                             </StackPanel>
                             <TextBlock FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       Text="每位数字一块带中缝的牌板，顶部有高光、缝隙下有反光，秒数跳动时新牌从上方翻下来。字号、颜色、字体沿用上面的时钟设置，不另配一套颜色。"/>
+                                       Text="每位数字使用独立牌板和七段数码字体，时间变化时新数字从上向下展开。字号和颜色沿用时钟设置。"/>
                             <TextBlock FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        Text="适合教室大屏远距离观看。默认关闭，打开后原来的单行时钟仍然保留，随时可以关回来。"/>
                             <TextBlock FontSize="12" TextWrapping="Wrap"
                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                       Text="低配设备翻页掉帧时会先降低玻璃清晰度，仍然掉帧则提示改用单行时钟，不会退出大屏。"/>
+                                       Text="翻页持续掉帧时，若玻璃还能自动降级，会先降低画质。无法继续降级时提示改用单行时钟，60 秒内未取消则自动切换。"/>
                         </StackPanel>
                     </Border>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
@@ -1489,8 +1500,8 @@
                             </StackPanel>
                         </RadioButton>
                         <CheckBox IsChecked="{Binding AlgorithmShareChecked}" FontSize="12"
-                                  Content="上传我的选择，帮助开发者了解新算法是否被认可"/>
-                        <TextBlock Text="仅上传所选项和插件版本，不上传课程、音量和设备信息。数据收集至 2027 年 3 月 22 日。"
+                                  Content="同意上传我的选择（勾选后立即生效）"/>
+                        <TextBlock Text="{Binding UploadExplanation}"
                                    FontSize="11" TextWrapping="Wrap" Margin="24,0,0,0"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                         <Button Content="确定" HorizontalAlignment="Right" Click="AlgorithmConfirm_Click"

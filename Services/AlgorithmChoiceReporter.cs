@@ -6,51 +6,68 @@ using EveningSelfStudyClock.Models;
 
 namespace EveningSelfStudyClock.Services;
 
-/// <summary>
-/// 计数算法选择上报：只在用户勾选、且配置了统计接口地址时发送。
-/// 只上传所选的算法和插件版本，不含课程、音量、设备名或任何课堂数据。
-/// </summary>
 public static class AlgorithmChoiceReporter
 {
     /// <summary>统计接口地址。留空表示不上传；填入后需能接收 JSON POST。</summary>
     private const string Endpoint = "http://8.163.3.201:8080/algorithm-choice";
 
-    /// <summary>
-    /// 数据收集截止日期（含当天）。之后不再上传，弹窗也不再出现。
-    /// 2027-03-22 之后发布的第一个版本删除：本类、NoiseAlgorithmChoiceWindow、
-    /// Plugin 与本类调用、SettingsPage 的上传勾选与弹窗触发，以及 PluginSettings 的
-    /// ShareAlgorithmChoice / AlgorithmChoicePrompted（NoiseAlgorithmVersion 保留）。
-    /// </summary>
-    public static readonly DateTimeOffset CollectionEnd = new(2027, 3, 22, 23, 59, 59, TimeSpan.Zero);
-
+    public static readonly DateTimeOffset CollectionEnd = SatisfactionPrompt.EndExclusive.AddTicks(-1);
     public static bool IsCollectionOpen => DateTimeOffset.UtcNow <= CollectionEnd;
+
+    // 仅在界面线程读取设置。不同请求串行发送，发送时发生的变化在结束后再检查。
+    private static bool _busy, _pending;
+    private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     public static void TrySend(PluginSettings settings)
     {
-        if (!IsCollectionOpen) return;
-        if (!settings.ShareAlgorithmChoice) return;
-        if (string.IsNullOrWhiteSpace(Endpoint)) return;
-
-        _ = Task.Run(async () =>
+        var dispatcher = Avalonia.Threading.Dispatcher.UIThread;
+        if (!dispatcher.CheckAccess()) { dispatcher.Post(() => TrySend(settings)); return; }
+        if (!settings.ShareAlgorithmChoice || !IsCollectionOpen || string.IsNullOrWhiteSpace(Endpoint)) return;
+        if (_busy) { _pending = true; return; }
+        var now = DateTimeOffset.UtcNow;
+        var today = SatisfactionPrompt.ReportDate(now);
+        var reason = SatisfactionPrompt.UploadReason(settings, now);
+        if (reason is null) return;
+        var algorithm = settings.NoiseAlgorithmVersion;
+        var satisfaction = settings.Satisfaction;
+        if (string.IsNullOrWhiteSpace(settings.DeviceId))
         {
+            settings.DeviceId = Guid.NewGuid().ToString("N");
+            try { Plugin.SaveSettings(); }
+            catch (Exception ex) { BackgroundDiagnostics.Write("upload-id-save", ex.GetType().Name); return; }
+        }
+        var json = JsonSerializer.Serialize(new
+        {
+            deviceId = settings.DeviceId, algorithm, pluginVersion = PluginVersion.Current,
+            satisfaction, reason, at = DateTimeOffset.UtcNow
+        });
+        _busy = true;
+        _ = SendAsync();
+
+        async Task SendAsync()
+        {
+            var success = false;
             try
             {
-                using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-                var json = JsonSerializer.Serialize(new
-                {
-                    deviceId = settings.DeviceId,
-                    algorithm = settings.NoiseAlgorithmVersion,
-                    pluginVersion = PluginVersion.Current,
-                    satisfaction = settings.Satisfaction,
-                    at = DateTimeOffset.UtcNow
-                });
                 using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                await client.PostAsync(Endpoint, content).ConfigureAwait(false);
+                using var response = await Client.PostAsync(Endpoint, content).ConfigureAwait(false);
+                success = response.IsSuccessStatusCode;
+                if (!success) BackgroundDiagnostics.Write("upload-status", ((int)response.StatusCode).ToString());
             }
-            catch
+            catch (Exception ex) { BackgroundDiagnostics.Write("upload-failed", ex.GetType().Name); }
+            dispatcher.Post(() =>
             {
-                // 统计失败不影响使用，静默忽略
-            }
-        });
+                _busy = false;
+                if (success)
+                {
+                    settings.LastReportedAlgorithmVersion = algorithm;
+                    settings.LastReportedSatisfaction = satisfaction;
+                    settings.LastReportedReportDate = today;
+                }
+                if (!_pending) return;
+                _pending = false;
+                TrySend(settings);
+            });
+        }
     }
 }

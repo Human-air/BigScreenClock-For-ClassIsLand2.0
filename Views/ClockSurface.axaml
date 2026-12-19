@@ -641,5 +641,9 @@
                 </Panel>
             </Border>
         </Grid>
+        <!-- 半屏 / 全屏切换的过渡快照：切换瞬间截下旧画面盖在最上层，320ms 淡出 -->
+        <Image x:Name="TransitionSnapshot" Grid.RowSpan="2" Stretch="Fill"
+               IsVisible="False" IsHitTestVisible="False"/>
+
     </Grid>
 </UserControl>

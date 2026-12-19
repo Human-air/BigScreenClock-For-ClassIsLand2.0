@@ -22,16 +22,16 @@ public class Plugin : PluginBase
     private static readonly System.Timers.Timer SettingsSaveDebouncer =
         new(400) { AutoReset = false };
 
-    /// <summary>
-    /// 主动保存设置到文件
-    /// </summary>
+    private static readonly object SaveLock = new();
+
+    /// <summary>主动保存设置到文件。</summary>
     public static void SaveSettings()
     {
         if (Settings == null || ConfigFolder == null) return;
         var path = Path.Combine(ConfigFolder, "Settings.json");
         var dir = Path.GetDirectoryName(path);
         if (dir != null) Directory.CreateDirectory(dir);
-        ConfigureFileHelper.SaveConfig(path, Settings);
+        lock (SaveLock) ConfigureFileHelper.SaveConfig(path, Settings);
     }
 
     public override void Initialize(HostBuilderContext context, IServiceCollection services)
@@ -60,13 +60,6 @@ public class Plugin : PluginBase
         if (File.Exists(settingsPath))
             ClockThemeApplier.MigrateLegacySettings(Settings);
 
-        // 匿名设备标识：只用于统计去重，不含任何硬件信息
-        if (string.IsNullOrWhiteSpace(Settings.DeviceId))
-        {
-            Settings.DeviceId = Guid.NewGuid().ToString("N");
-            SaveSettings();
-        }
-
         // 老配置已经是 V3 但没有开始时间：从现在起算 30 天，否则满意度永远不会出现
         if (Settings.NoiseAlgorithmVersion == 3 && string.IsNullOrEmpty(Settings.V3ChosenAtUtc))
         {
@@ -74,13 +67,14 @@ public class Plugin : PluginBase
             SaveSettings();
         }
 
-        // 勾选了上传算法选择时，每次启动 ClassIsland 最多发送一次
-        AlgorithmChoiceReporter.TrySend(Settings);
-
         // 设置保存防抖：拖滑条/连续修改不会狂写盘，停顿 400ms 后统一保存
         SettingsSaveDebouncer.Elapsed += (_, _) =>
         {
-            try { SaveSettings(); } catch { }
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                try { SaveSettings(); }
+                catch (Exception ex) { BackgroundDiagnostics.Write("settings-save-failed", ex.GetType().Name); }
+            });
         };
         Settings.PropertyChanged += (_, e) =>
         {
@@ -88,6 +82,7 @@ public class Plugin : PluginBase
             SettingsSaveDebouncer.Stop();
             SettingsSaveDebouncer.Start();
         };
+        AlgorithmChoiceReporter.TrySend(Settings);
 
         services.AddSingleton(Settings);
 

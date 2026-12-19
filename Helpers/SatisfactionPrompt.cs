@@ -9,6 +9,20 @@ namespace EveningSelfStudyClock.Helpers;
 public static class SatisfactionPrompt
 {
     /// <summary>从切换到 V3 起算，满这个时长才问。</summary>
+    // 收集截止日按北京时间计算。
+    public static readonly DateTimeOffset EndExclusive = new(2027, 3, 23, 0, 0, 0, TimeSpan.FromHours(8));
+
+    internal static string ReportDate(DateTimeOffset now) => now.ToOffset(EndExclusive.Offset)
+        .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    internal static string? UploadReason(PluginSettings settings, DateTimeOffset now)
+    {
+        if (!settings.ShareAlgorithmChoice || now >= EndExclusive) return null;
+        if (settings.NoiseAlgorithmVersion != settings.LastReportedAlgorithmVersion) return "change";
+        if (settings.Satisfaction != settings.LastReportedSatisfaction) return "satisfaction";
+        return settings.LastReportedReportDate != ReportDate(now) ? "heartbeat" : null;
+    }
+
     public static readonly TimeSpan Window = TimeSpan.FromDays(30);
 
     /// <summary>
@@ -17,7 +31,7 @@ public static class SatisfactionPrompt
     /// </summary>
     public static bool ShouldShow(PluginSettings settings, DateTimeOffset now)
     {
-        if (settings.NoiseAlgorithmVersion != 3) return false;
+        if (now >= EndExclusive || settings.NoiseAlgorithmVersion != 3) return false;
         if (settings.Satisfaction >= 0) return false;
         if (!settings.ShareAlgorithmChoice) return false;
         if (!DateTimeOffset.TryParse(settings.V3ChosenAtUtc, out var chosenAt)) return false;

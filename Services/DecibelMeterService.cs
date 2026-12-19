@@ -12,8 +12,10 @@ namespace EveningSelfStudyClock.Services;
 public sealed class NoiseEventRaisedEventArgs : EventArgs
 {
     public NoiseLevel Level { get; }
+    internal int Period { get; init; }
+    internal double PeakRms { get; init; }
 
-    /// <summary>事件结算时的平滑 RMS（给飞书消息显示实时音量用）。</summary>
+    /// <summary>事件结算时的平滑 RMS。</summary>
     public double SmoothedRms { get; }
 
     public NoiseEventRaisedEventArgs(NoiseLevel level, double smoothedRms = 0)
@@ -32,6 +34,20 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 {
     private readonly PluginSettings _settings;
     private readonly NoiseEventDetector _detector = new();
+    // UI 仅发布分段边界，音频线程自行重置检测器，避免并发改写队列。
+    private sealed record PeriodState(int Id, bool Blocked);
+    private volatile PeriodState _period = new(0, false);
+    private int _samplePeriod = -1;
+    private double _segmentPeak;
+    internal int Period => _period.Id;
+
+    internal void SetCountingBlocked(bool blocked, bool newPeriod = false)
+    {
+        if (!newPeriod && blocked == _period.Blocked) return;
+        _period = new(_period.Id + 1, blocked);
+        CurrentSegmentLevel = null;
+    }
+
     private WaveInEvent? _waveIn;
     private DateTime _lastDataReceived;
     private System.Timers.Timer? _watchdogTimer;
@@ -98,6 +114,24 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         private set { _noiseLevelProgress = value; OnPropertyChanged(); }
     }
 
+    private static string InputName(int index)
+    {
+        try
+        {
+            var name = WaveInEvent.GetCapabilities(index).ProductName;
+            if (!string.IsNullOrWhiteSpace(name)) return name;
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.GetType().Name); }
+        return $"输入设备 #{index + 1}";
+    }
+
+    private string _fallbackInput = "";
+    public string FallbackInput
+    {
+        get => _fallbackInput;
+        private set { _fallbackInput = value; OnPropertyChanged(); }
+    }
+
     public bool IsMonitoring
     {
         get => _isMonitoring;
@@ -146,10 +180,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                 return;
             }
 
-            // 固定用默认设备（0）；打开失败自动搜其他可用设备（如设备休眠失效后看门狗重启）。
+            // WinMM WAVE_MAPPER (-1) 优先使用系统默认输入，失败才逐个尝试。
             // 缓冲时长 = 采样间隔：块越大采样越稀，越省性能、越不拖日志与大屏时钟。
             var bufferMs = (int)Math.Clamp(_settings.SamplingIntervalSeconds * 1000, 100, 1000);
-            foreach (var idx in Enumerable.Range(0, count))
+            foreach (var idx in Enumerable.Range(-1, count + 1))
             {
                 WaveInEvent? wi = null;
                 try
@@ -166,6 +200,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                     _waveIn = wi;
                     // 走属性而不是字段：界面靠 IsMonitoring 的通知才把「等待检测...」
                     // 换成实时档位文字（刚进大屏时钟一直显示等待检测就是漏了这个通知）
+                    FallbackInput = idx < 0 ? "" : InputName(idx);
                     IsMonitoring = true;
                     _lastDataReceived = DateTime.Now;
                     return;
@@ -226,6 +261,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     public void StopMonitoring()
     {
+        SetCountingBlocked(_period.Blocked, true);
         _shouldMonitor = false;
         _monitorGeneration++;
         StopWatchdog();
@@ -239,6 +275,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         // （见 OnRecordingStopped 的判断），不会把紧接着新建的那次监听状态带坏。
         var wi = _waveIn;
         _waveIn = null;
+        FallbackInput = "";
         IsMonitoring = false;
         if (wi == null) return;
 
@@ -267,6 +304,8 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     private void OnDataAvailable(object? sender, WaveInEventArgs e)
     {
+        if (!ReferenceEquals(sender, _waveIn)) return;
+        var period = _period;
         _lastDataReceived = DateTime.Now;
         if (e.BytesRecorded == 0) return;
 
@@ -298,8 +337,11 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
             // 段中切换算法：清掉上一套的段状态，避免两套字段混用
             var useV3 = _settings.NoiseAlgorithmVersion != 2;
-            if (_detector.UseV3 != useV3)
+            if (_detector.UseV3 != useV3 || _samplePeriod != period.Id)
             {
+                _samplePeriod = period.Id;
+                _segmentPeak = 0;
+                _lastSegmentLevel = null;
                 _detector.UseV3 = useV3;
                 _detector.Reset();
             }
@@ -316,26 +358,39 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
             // 条在两个采样点之间的滑动由 VM 的动画补平滑（这里不再节流，避免条看着一顿一顿）。
             var progress = NoiseLevelDisplay.ProgressOf(result.Level, result.SmoothedRms,
                 _settings.DecibelGoodThreshold, _settings.DecibelNormalThreshold, _settings.DecibelNoisyThreshold);
-            Dispatcher.UIThread.Post(() => NoiseLevelProgress = progress);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(sender, _waveIn)) NoiseLevelProgress = progress;
+            });
+            if (period != _period || !ReferenceEquals(sender, _waveIn)) return;
+            if (period.Blocked)
+            {
+                result.EventFired = false;
+                WriteDebugLog(rawRms, peak, result);
+                return;
+            }
+            if (_detector.IsSegmentActive)
+                _segmentPeak = Math.Max(_segmentPeak, result.SmoothedRms);
 
             // 计数：段结束结算事件（事件等级已由探测器按最近时间窗锁定判定）
             if (result.EventFired && result.EventLevel.HasValue)
             {
                 NoiseEventRaised?.Invoke(this,
-                    new NoiseEventRaisedEventArgs(result.EventLevel.Value, result.SmoothedRms));
+                    new NoiseEventRaisedEventArgs(result.EventLevel.Value, result.SmoothedRms) { Period = period.Id, PeakRms = _segmentPeak });
             }
 
             // 「正在记录」实时状态：段归属变化（起算/切换/结束）时通知 UI
+            if (!_detector.IsSegmentActive) _segmentPeak = 0;
             if (result.SegmentLevel != _lastSegmentLevel)
             {
                 _lastSegmentLevel = result.SegmentLevel;
                 var level = result.SegmentLevel;
-                Dispatcher.UIThread.Post(() => CurrentSegmentLevel = level);
+                Dispatcher.UIThread.Post(() => { if (period == _period && ReferenceEquals(sender, _waveIn)) CurrentSegmentLevel = level; });
             }
 
             WriteDebugLog(rawRms, peak, result);
         }
-        catch { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Noise sample: {ex.GetType().Name}"); }
     }
 
     // ===== 调试日志（开发工具，设置项开关） =====
@@ -392,11 +447,6 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     /// 文件开头记下这一轮用的各项参数。日志是隔几天才回看的，
     /// 没有这段就得回头猜当时阈值填的是多少，数据没法比对。
     /// </summary>
-    private void WriteLogHeader()
-    {
-        lock (_logGate) WriteLogHeaderLocked();
-    }
-
     private void WriteLogHeaderLocked()
     {
         if (_logWriter == null) return;
@@ -405,8 +455,9 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         _logWriter.WriteLine($"# 阈值 RMS,安静 {s.DecibelQuietThreshold:F4},良好 {s.DecibelGoodThreshold:F4}," +
                              $"一般 {s.DecibelNormalThreshold:F4},吵闹 {s.DecibelNoisyThreshold:F4}");
         _logWriter.WriteLine($"# 起算底线 {s.NoisySustainSeconds:F1}s,回落窗口 {s.FallWindowSeconds:F1}s," +
-                             $"采样间隔 {s.SamplingIntervalSeconds:F2}s,保护时长 {s.SkipFirstMinutes}分钟");
-        _logWriter.WriteLine($"# V3 吵闹升级：连续 {s.NoisyContinuousSeconds:0.##}s 或最近 {NoiseEventDetector.NoisyWindowSeconds:0}s 内累计 {s.NoisyWindowRequiredSeconds:0.##}s，段结束结算一次");
+                             $"采样间隔 {s.SamplingIntervalSeconds:F2}s,保护时长 {(s.SkipFirst3Min ? s.SkipFirstMinutes : 0)}分钟");
+        if (s.NoiseAlgorithmVersion == 2) _logWriter.WriteLine("# V2 吵闹时长占一半及以上记为吵闹");
+        else _logWriter.WriteLine($"# V3 吵闹升级：连续 {s.NoisyContinuousSeconds:0.##}s 或最近 {NoiseEventDetector.NoisyWindowSeconds:0}s 内累计 {s.NoisyWindowRequiredSeconds:0.##}s，段结束结算一次");
         _logWriter.WriteLine("Time,RawRMS,Peak,SmoothRMS,Level,EpisodeLevel,EventState,Fired");
     }
 
