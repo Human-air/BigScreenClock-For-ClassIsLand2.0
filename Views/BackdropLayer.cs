@@ -670,6 +670,8 @@ public sealed class BackdropLayer : Control
         // 每块单独选择已烘位图或临时的磨砂底，等待时保留底色和描边。
         foreach (var p in _panels)
         {
+            // 课表覆盖按钮等内容时只跳过绘制，保留原位的玻璃缓存。
+            if (p.Target.Visual.Opacity == 0) continue;
             var rr = new RoundedRect(p.Rect, p.Radius);
             if (liquid && !p.NeedsBake && p.RasterScale > 0 && p.Bitmap is { } bitmap)
             {
@@ -685,7 +687,8 @@ public sealed class BackdropLayer : Control
 
         // 所有玻璃底画完再画边缘，重叠时后面的底图不会盖住前面的描边。
         foreach (var p in _panels)
-            context.DrawRectangle(null, _glassPen, new RoundedRect(p.Rect, p.Radius), _glassShadows);
+            if (p.Target.Visual.Opacity != 0)
+                context.DrawRectangle(null, _glassPen, new RoundedRect(p.Rect, p.Radius), _glassShadows);
     }
 
     /// <summary>

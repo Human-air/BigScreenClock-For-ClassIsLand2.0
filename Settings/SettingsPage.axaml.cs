@@ -1851,6 +1851,8 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         }
     }
 
+    public PluginSettings TimetableSettings => _settings;
+
     public bool ShowBellTime
     {
         get => _settings.ShowBellTime;

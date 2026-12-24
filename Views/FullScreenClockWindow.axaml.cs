@@ -52,10 +52,15 @@ public partial class FullScreenClockWindow : Window
         };
     }
 
+    internal void RefreshTimetable(DateTime now)
+    {
+        if (IsVisible && WindowState != WindowState.Minimized) Surface.RefreshTimetable(now);
+    }
+
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         // 快速设置开着时，Esc 先关面板，不退大屏
-        if (e.Key == Key.Escape && Surface.CloseQuickSettings())
+        if (e.Key == Key.Escape && (Surface.CloseQuickSettings() || Surface.CloseTimetable()))
         {
             e.Handled = true;
             return;

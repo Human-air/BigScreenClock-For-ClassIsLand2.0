@@ -490,6 +490,35 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
+    private bool _timetableOnRight = true;
+    private bool _autoShowTimetable;
+    private TimeSpan _timetableStart = TimeSpan.FromHours(19);
+    private TimeSpan _timetableEnd = TimeSpan.FromHours(22);
+
+    public bool TimetableOnRight
+    {
+        get => _timetableOnRight;
+        set { if (_timetableOnRight != value) { _timetableOnRight = value; OnPropertyChanged(); } }
+    }
+
+    public bool AutoShowTimetable
+    {
+        get => _autoShowTimetable;
+        set { if (_autoShowTimetable != value) { _autoShowTimetable = value; OnPropertyChanged(); } }
+    }
+
+    public TimeSpan TimetableStart
+    {
+        get => _timetableStart;
+        set { if (value.Days == 0 && value >= TimeSpan.Zero && value != _timetableStart) { _timetableStart = value; OnPropertyChanged(); } }
+    }
+
+    public TimeSpan TimetableEnd
+    {
+        get => _timetableEnd;
+        set { if (value.Days == 0 && value >= TimeSpan.Zero && value != _timetableEnd) { _timetableEnd = value; OnPropertyChanged(); } }
+    }
+
     public bool ShowCourseInfo
     {
         get => _showCourseInfo;

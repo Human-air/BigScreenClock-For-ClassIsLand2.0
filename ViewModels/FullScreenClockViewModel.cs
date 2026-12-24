@@ -122,7 +122,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private bool _isInBreak;
     private DateTime _classStartTime;
     private string _courseInfoText = "";
-    private List<TimeSlot> _todaySlots = new();
+    private DaySchedule _today = new(DateTime.MinValue, []);
+    private IReadOnlyList<TimeSlot> _todaySlots => _today.Slots;
 
     // CI「时间点附加信息」的设置（主界面 → 组件 → 课程表）。默认值与 CI 出厂一致。
     private bool _showTimePointExtra = true;
@@ -131,7 +132,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private int _countdownSeconds = 60;
     private int _extraInfo4ShowSeconds = 300;   // 「剩余时间」剩这么多秒时切成精确倒计时
     private bool _nonExactCountdown;            // 模糊倒计时：按分钟取整而不是到秒
-    private DateTime _scheduleDate;   // _todaySlots 是哪一天的课表（跨天要重读）
 
     // ===== 飞书推送会话状态 =====
     private bool _feishuSessionActive;
@@ -2295,7 +2295,11 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         catch { }
 
         // 课程定位用 CI 虚拟时间（与实际打铃对齐）
-        UpdateCourseInfo(NowVirtual);
+        var now = NowVirtual;
+        if (_reminderTick % 3 == 0 && _today.Date == now.Date)
+            _today = CiTimetable.Read(_serviceProvider, now);
+        UpdateCourseInfo(now);
+        _window?.RefreshTimetable(now);
 
         // 保护倒计时与实时录制状态共用提示位，主计数列表只在内容变化时更新。
         UpdateRecording();
@@ -2343,128 +2347,45 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void EnsureScheduleDate(DateTime now)
     {
-        if (_scheduleDate != now.Date) LoadTodaySchedule(now.Date);
+        if (_today.Date != now.Date) LoadTodaySchedule(now.Date);
     }
 
     private void LoadTodaySchedule(DateTime date)
     {
-        _scheduleDate = date;
-        _todaySlots.Clear();
+        _today = CiTimetable.Read(_serviceProvider, date);
         try
         {
-            var dataDir = Path.GetFullPath(Path.Combine(Plugin.ConfigFolder!, "..", "..", ".."));
-            var settingsPath = Path.Combine(dataDir, "Settings.json");
-            var profileFileName = "7.json";
-            if (File.Exists(settingsPath))
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
-                if (doc.RootElement.TryGetProperty("SelectedProfile", out var sp))
-                    profileFileName = sp.GetString() ?? "7.json";
-                if (doc.RootElement.TryGetProperty("TimeOffsetSeconds", out var offset))
-                    _timeOffsetSeconds = offset.GetInt32();
-            }
-            // 优先用 CI 选出的课表，包含调试日期、轮换与临时课表。
-            if (LoadCiSchedule(date)) return;
-
-            var profilePath = Path.Combine(dataDir, "Profiles", profileFileName);
-            if (!File.Exists(profilePath)) return;
-
-            using var profileDoc = JsonDocument.Parse(File.ReadAllText(profilePath));
-            var root = profileDoc.RootElement;
-            if (!root.TryGetProperty("TimeLayouts", out var layouts)) return;
-            if (!root.TryGetProperty("ClassPlans", out var classPlans)) return;
-            if (!root.TryGetProperty("Subjects", out var subjects)) return;
-
-            int todayDayOfWeek = (int)date.DayOfWeek;
-
-            // 找今天的课表
-            JsonElement? todayPlan = null;
-            string? tlId = null;
-            foreach (var cp in classPlans.EnumerateObject())
-            {
-                var v = cp.Value;
-                if (v.TryGetProperty("IsOverlay", out var io) && io.GetBoolean()) continue;
-                if (!v.TryGetProperty("TimeRule", out var tr)) continue;
-                if (!tr.TryGetProperty("WeekDay", out var wd) || wd.GetInt32() != todayDayOfWeek) continue;
-                if (!v.TryGetProperty("IsEnabled", out var ie) || !ie.GetBoolean()) continue;
-                todayPlan = v;
-                if (v.TryGetProperty("TimeLayoutId", out var t)) tlId = t.GetString();
-                break;
-            }
-            if (todayPlan == null || tlId == null) return;
-            if (!layouts.TryGetProperty(tlId, out var timeLayout)) return;
-            if (!timeLayout.TryGetProperty("Layouts", out var items)) return;
-
-            var classes = todayPlan.Value.GetProperty("Classes");
-            int ci = 0;
-            foreach (var item in items.EnumerateArray())
-            {
-                int timeType = item.GetProperty("TimeType").GetInt32();
-                var start = TimeSpan.Parse(item.GetProperty("StartTime").GetString()!);
-                var end = TimeSpan.Parse(item.GetProperty("EndTime").GetString()!);
-                string? subjName = null;
-                if (timeType == 0 && ci < classes.GetArrayLength())
-                {
-                    var ce = classes[ci];
-                    if (ce.TryGetProperty("SubjectId", out var sid))
-                    {
-                        var sidStr = sid.GetString();
-                        if (sidStr != null && subjects.TryGetProperty(sidStr, out var subj))
-                            subjName = subj.GetProperty("Name").GetString();
-                    }
-                    ci++;
-                }
-                _todaySlots.Add(new TimeSlot { Start = start, End = end, IsClass = timeType == 0, SubjectName = subjName });
-            }
+            var settingsPath = Path.GetFullPath(Path.Combine(Plugin.ConfigFolder!, "..", "..", "..", "Settings.json"));
+            if (!File.Exists(settingsPath)) return;
+            using var doc = JsonDocument.Parse(File.ReadAllText(settingsPath));
+            if (doc.RootElement.TryGetProperty("TimeOffsetSeconds", out var offset))
+                _timeOffsetSeconds = offset.GetInt32();
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"[ViewModel] 加载课表: {ex}");
+            System.Diagnostics.Debug.WriteLine($"[ViewModel] 读取时间偏移: {ex}");
         }
     }
 
-    private bool LoadCiSchedule(DateTime date)
+    internal DaySchedule ScheduleFor(DateTime date, bool refreshToday)
     {
-        if (_serviceProvider.GetService<ILessonsService>() is not { } lessons
-            || _serviceProvider.GetService<IProfileService>()?.Profile is not { } profile)
-            return false;
-
-        if (!lessons.IsClassPlanEnabled) return true;
-        if (lessons.GetClassPlanByDate(date, out _) is not { TimeLayout: { } layout } plan) return true;
-        int classIndex = 0;
-        foreach (var item in layout.Layouts)
-        {
-            if (item.TimeType is not (0 or 1)) continue;
-            string? subject = null;
-            if (item.TimeType == 0 && classIndex < plan.Classes.Count)
-            {
-                var info = plan.Classes[classIndex++];
-                if (profile.Subjects.TryGetValue(info.SubjectId, out var entry)) subject = entry.Name;
-            }
-            _todaySlots.Add(new TimeSlot
-            {
-                Start = item.StartTime,
-                End = item.EndTime,
-                IsClass = item.TimeType == 0,
-                SubjectName = subject,
-            });
-        }
-        return true;
+        if (date.Date != _today.Date) return CiTimetable.Read(_serviceProvider, date);
+        if (refreshToday) _today = CiTimetable.Read(_serviceProvider, date);
+        return _today;
     }
 
     private void UpdateCourseInfo(DateTime now)
     {
         EnsureScheduleDate(now);
         var time = now.TimeOfDay;
-        TimeSlot? current = null;
+        var current = _today.Current(now);
         TimeSlot? nextClass = null;
 
         for (int i = 0; i < _todaySlots.Count; i++)
         {
             var s = _todaySlots[i];
-            if (time >= s.Start && time < s.End)
+            if (ReferenceEquals(s, current))
             {
-                current = s;
                 for (int j = i + 1; j < _todaySlots.Count; j++)
                 {
                     if (_todaySlots[j].IsClass && !string.IsNullOrEmpty(_todaySlots[j].SubjectName))
@@ -2715,8 +2636,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }
 
-internal class TimeSlot
+internal sealed record TimeSlot
 {
+    public bool HideByDefault { get; init; }
     public TimeSpan Start { get; set; }
     public TimeSpan End { get; set; }
     public bool IsClass { get; set; }

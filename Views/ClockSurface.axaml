@@ -348,7 +348,7 @@
                 <!-- 课程信息：与计数、按钮同处一行，居中对齐到屏幕正中。
                      最多占整行一半宽（CourseInfoMaxWidth，窗口按尺寸算），比这还长就由 Viewbox 等比缩字
                      （只缩不放大）——开了「显示精确打铃时间」把文字拉长也不会被列宽裁掉。 -->
-                <Viewbox x:Name="CourseInfoBox" Grid.Column="1" Margin="24,0"
+                <Viewbox x:Name="CourseInfoBox" Grid.Column="1" Margin="24,0" Cursor="Hand" Tapped="OpenTimetable"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
                          Stretch="Uniform" StretchDirection="DownOnly"
                          MaxWidth="{Binding CourseInfoMaxWidth}"
@@ -376,8 +376,15 @@
                     </Panel>
                 </Viewbox>
 
-                <StackPanel x:Name="ButtonBar" Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
-                            HorizontalAlignment="Right">
+                <Viewbox x:Name="ButtonBar" Grid.Column="2" StretchDirection="DownOnly"
+                         HorizontalAlignment="Right" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="TimetableButton" Foreground="{Binding Chrome.ButtonForeground}" Click="OpenTimetable"
+                            Background="{Binding Chrome.ButtonBackground}" BorderThickness="0"
+                            CornerRadius="6" Padding="10,6" Cursor="Hand" ToolTip.Tip="查看课表">
+                        <TextBlock Classes="icon" Text="{ci:LI CalendarDays}" FontSize="16"
+                                   Foreground="{Binding Chrome.ButtonForeground}"/>
+                    </Button>
                     <!-- 快速设置：不用退出大屏、也不用切回 CI 设置窗口，就在这里把这一面墙调明白。
                          只做图标（这里本来就挤，文字交给悬停提示） -->
                     <Button x:Name="SettingsButton"
@@ -398,7 +405,7 @@
                     </Button>
                     <!-- 触屏按下即执行，避免抬手时指尖滑出小按钮导致点击被取消。
                          交给 Button 自身处理 ClickMode，保留键盘操作且不叠加触摸事件处理器。 -->
-                    <Button x:Name="MinimizeButton"
+                    <Button x:Name="MinimizeButton" ToolTip.Tip="最小化"
                             FontSize="15" Foreground="{Binding Chrome.ButtonForeground}"
                             Background="{Binding Chrome.ButtonBackground}" BorderThickness="0"
                             CornerRadius="6" Padding="12,6"
@@ -408,7 +415,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="{ci:LI Minus}" FontSize="15"
                                        Foreground="{Binding Chrome.ButtonForeground}" VerticalAlignment="Center"/>
-                            <TextBlock Text="最小化" FontSize="15" Foreground="{Binding Chrome.ButtonForeground}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="MinimizeLabel" Text="最小化" FontSize="15" Foreground="{Binding Chrome.ButtonForeground}" VerticalAlignment="Center"/>
                         </StackPanel>
                         <Button.Styles>
                             <Style Selector="Button:pointerover">
@@ -416,7 +423,7 @@
                             </Style>
                         </Button.Styles>
                     </Button>
-                    <Button x:Name="ExitButton"
+                    <Button x:Name="ExitButton" ToolTip.Tip="退出"
                             FontSize="15" Foreground="{Binding Chrome.ButtonForeground}"
                             Background="{Binding Chrome.ButtonBackground}" BorderThickness="0"
                             CornerRadius="6" Padding="12,6"
@@ -426,7 +433,7 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <TextBlock Classes="icon" Text="{ci:LI X}" FontSize="15"
                                        Foreground="{Binding Chrome.ButtonForeground}" VerticalAlignment="Center"/>
-                            <TextBlock Text="退出" FontSize="15" Foreground="{Binding Chrome.ButtonForeground}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="ExitLabel" Text="退出" FontSize="15" Foreground="{Binding Chrome.ButtonForeground}" VerticalAlignment="Center"/>
                         </StackPanel>
                         <Button.Styles>
                             <Style Selector="Button:pointerover">
@@ -434,7 +441,8 @@
                             </Style>
                         </Button.Styles>
                     </Button>
-                </StackPanel>
+                  </StackPanel>
+                </Viewbox>
             </Grid>
 
             <!-- 左上角提醒面板（无边框无背景纯文字：未并入第一行的 降雨/倒计时/文本 + 预警。天气在顶部行主位，预警始终单开）
@@ -568,6 +576,7 @@
                 </ControlTemplate>
             </ProgressBar.Template>
         </ProgressBar>
+        <views:TimetableOverlay x:Name="Timetable" Grid.RowSpan="2" IsVisible="False"/>
         </Grid>
 
         <!-- 快速设置：从可见区域一侧贴边滑出的一块面板，内容就是 CI 设置页左栏那一份，

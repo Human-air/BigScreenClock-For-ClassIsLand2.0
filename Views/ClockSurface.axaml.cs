@@ -53,6 +53,13 @@ public partial class ClockSurface : UserControl
     {
         InitializeComponent();
         Backdrop.GlassFallbackApplied += OnGlassFallbackApplied;
+        Timetable.Dismiss += () => CloseTimetable();
+        Timetable.SwitchSide += () => ShowTimetable(!_timetableRight);
+        Timetable.SelectDate += date =>
+        {
+            _selectedDate = date;
+            UpdateSelectedSchedule(force: true);
+        };
 
         RulesPopup.PlacementTarget = CounterAreaBorder; // 规则浮层锚定在计数区域上方
 
@@ -129,6 +136,7 @@ public partial class ClockSurface : UserControl
         DismissGlassFallbackNotice();
         StopMarquee(AlertDetailScroll);
         CloseQuickSettings();
+        HideTimetable();
         DismissAboutPopup();
         Backdrop.Suspend();
     }
@@ -398,6 +406,11 @@ public partial class ClockSurface : UserControl
         if (e.PropertyName is nameof(PluginSettings.AdjustingLayout))
             UpdateQuickSettingsOpacity();
 
+        if (e.PropertyName == nameof(PluginSettings.TimetableOnRight) && Timetable.IsVisible)
+            ShowTimetable(Plugin.Settings!.TimetableOnRight);
+        if (e.PropertyName is nameof(PluginSettings.AutoShowTimetable) or nameof(PluginSettings.TimetableStart)
+            or nameof(PluginSettings.TimetableEnd))
+            _dismissedPeriod = null;
         if (e.PropertyName == nameof(PluginSettings.CourseInfoBetweenClockAndMeter))
         {
             ApplyCourseInfoPosition();
@@ -784,9 +797,15 @@ public partial class ClockSurface : UserControl
 
         // 收窄到七成以下才换紧凑排版：再宽一点一行放得下，按原来那套排，省得在两套边界上来回跳
         ApplyCompactLayout(narrowed && percent < 70);
+        // 窄屏先去掉按钮文字，避免整排按钮一起缩小到难以触摸。
+        var showLabels = _compactApplied == true
+            ? _visibleWidth >= 570
+            : _visibleWidth >= (settings.CourseInfoBetweenClockAndMeter || !settings.ShowCourseInfo ? 620 : 1220);
+        MinimizeLabel.IsVisible = ExitLabel.IsVisible = showLabels;
 
         // 日期、天气、提醒面板贴可见的那一侧：左半屏靠左，右半屏靠右
         ApplyRegionAlignment(narrowed && region == 2);
+        if (Timetable.IsVisible) ApplyTimetableCoverage();
 
         // 半屏时背景填充方式被锁成「铺满整屏」，这里让背景层重新取一次参数
         ApplyBackdrop();
@@ -816,6 +835,7 @@ public partial class ClockSurface : UserControl
             // 两行之间留出 24：玻璃各往外探 6，间距得比 12 大，不然上下两块玻璃会压在一起
             HeaderGrid.RowSpacing = 24;
             FooterGrid.RowSpacing = 24;
+            FooterGrid.ColumnDefinitions[2].Width = GridLength.Auto;
 
             // 顶栏：日期在第一行（弹幕接着占同一行剩下的横向空间），天气挪到第二行
             Grid.SetRow(DateBlock, 0);
@@ -851,6 +871,7 @@ public partial class ClockSurface : UserControl
             MainContent.Margin = new Thickness(40, 30, 40, 18);
             HeaderGrid.RowSpacing = 0;
             FooterGrid.RowSpacing = 0;
+            FooterGrid.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
 
             Grid.SetRow(HeaderLeft, 0);
             Grid.SetColumn(HeaderLeft, 0);
@@ -926,7 +947,7 @@ public partial class ClockSurface : UserControl
     /// </summary>
     private void OnEmptyAreaPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (IsPreview) return;
+        if (IsPreview || Timetable.IsVisible) return;
         if (IsQuickSettingsOpen) return;   // 面板开着时点黑屏区是关面板，不算「三击退出半屏」
         if (Plugin.Settings is not { } settings) return;
         if (!settings.HalfScreenQuickToggle) return;   // 快速切换开关关掉后手势不生效
@@ -979,7 +1000,7 @@ public partial class ClockSurface : UserControl
             if (visual is Button or Slider or TextBox or ComboBox or CheckBox or ScrollViewer)
                 return true;
             // 右上角日期本身点了会打开「关于」，三击日期不应再触发右侧半屏
-            if (ReferenceEquals(visual, DateBlock)) return true;
+            if (ReferenceEquals(visual, DateBlock) || ReferenceEquals(visual, CourseInfoBox)) return true;
         }
         return false;
     }
