@@ -24,10 +24,23 @@ public partial class ClockSurface
 
         StopComponentMotion();
         double start = Shell.Opacity;
-        _regionFade.Start(Shell, 120, t => Shell.Opacity = start * (1 - t), () =>
+        // 两段共用时钟。丢帧时直接追到当前进度，不从迟到的那一帧重新计时。
+        bool switched = false;
+        _regionFade.Start(Shell, 300, t =>
         {
-            ApplyDisplayRegion();
-            _regionFade.Start(Shell, 180, t => Shell.Opacity = t);
+            const double split = .4;
+            if (t < split)
+            {
+                Shell.Opacity = start * (1 - t / split);
+                return;
+            }
+            if (!switched)
+            {
+                switched = true;
+                Shell.Opacity = 0;
+                ApplyDisplayRegion();
+            }
+            Shell.Opacity = (t - split) / (1 - split);
         });
     }
 
