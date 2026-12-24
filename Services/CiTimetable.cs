@@ -60,7 +60,7 @@ internal static class CiTimetable
             slots.Add(new TimeSlot
             {
                 Start = item.StartTime, End = item.EndTime, IsClass = i >= 0,
-                SubjectName = name, HideByDefault = item.IsHideDefault
+                SubjectName = name
             });
         }
         return new(date.Date, slots);

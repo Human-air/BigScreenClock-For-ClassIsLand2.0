@@ -305,7 +305,7 @@
                      鼠标悬停上方时在计数区上方弹出记录规则 -->
                 <Border Grid.Column="0" VerticalAlignment="Center" ClipToBounds="True"
                         TextElement.FontSize="{Binding CountFontSize}"
-                        x:Name="CounterAreaBorder"
+                        x:Name="CounterAreaBorder" HorizontalAlignment="Left"
                         PointerEntered="CounterArea_PointerEntered"
                         PointerExited="CounterArea_PointerExited">
                     <!-- 整条按同一比例缩小，计数和状态都能在左下角完整显示。 -->
@@ -319,10 +319,11 @@
                                 <TextBlock Text="吵闹 1 次" FontWeight="Bold" Margin="16,0,0,0"
                                            Foreground="{Binding CountNoisyForeground}"/>
                             </StackPanel>
-                            <ItemsControl ItemsSource="{Binding NoisyDisplaySegments}" VerticalAlignment="Center">
+                            <ItemsControl x:Name="CounterSegments" ItemsSource="{Binding NoisyDisplaySegments}" VerticalAlignment="Center"
+                                          Background="Transparent" BorderThickness="0" Padding="0">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="14"/>
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
@@ -332,7 +333,7 @@
                                                        IsVisible="{Binding HasIcon}"
                                                        Foreground="{Binding Foreground}"
                                                        VerticalAlignment="Center"
-                                                       Margin="16,0,6,0"/>
+                                                       Margin="0,0,6,0"/>
                                             <TextBlock Text="{Binding Text}" Foreground="{Binding Foreground}"
                                                        FontWeight="Bold"/>
                                         </StackPanel>
@@ -349,11 +350,12 @@
                      最多占整行一半宽（CourseInfoMaxWidth，窗口按尺寸算），比这还长就由 Viewbox 等比缩字
                      （只缩不放大）——开了「显示精确打铃时间」把文字拉长也不会被列宽裁掉。 -->
                 <Viewbox x:Name="CourseInfoBox" Grid.Column="1" Margin="24,0" Cursor="Hand" Tapped="OpenTimetable"
+                         PointerEntered="CourseInfo_PointerEntered" PointerExited="CourseInfo_PointerExited"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
                          Stretch="Uniform" StretchDirection="DownOnly"
                          MaxWidth="{Binding CourseInfoMaxWidth}"
                          IsVisible="{Binding ShowCourseInfo}">
-                    <Panel>
+                    <Panel Background="Transparent">
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <TextBlock Text="{Binding CourseInfoText}"
                                        FontSize="{Binding CourseInfoFontSize}" FontWeight="Bold"
@@ -379,12 +381,6 @@
                 <Viewbox x:Name="ButtonBar" Grid.Column="2" StretchDirection="DownOnly"
                          HorizontalAlignment="Right" VerticalAlignment="Center">
                   <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="TimetableButton" Foreground="{Binding Chrome.ButtonForeground}" Click="OpenTimetable"
-                            Background="{Binding Chrome.ButtonBackground}" BorderThickness="0"
-                            CornerRadius="6" Padding="10,6" Cursor="Hand" ToolTip.Tip="查看课表">
-                        <TextBlock Classes="icon" Text="{ci:LI CalendarDays}" FontSize="16"
-                                   Foreground="{Binding Chrome.ButtonForeground}"/>
-                    </Button>
                     <!-- 快速设置：不用退出大屏、也不用切回 CI 设置窗口，就在这里把这一面墙调明白。
                          只做图标（这里本来就挤，文字交给悬停提示） -->
                     <Button x:Name="SettingsButton"
@@ -650,9 +646,5 @@
                 </Panel>
             </Border>
         </Grid>
-        <!-- 半屏 / 全屏切换的过渡快照：切换瞬间截下旧画面盖在最上层，320ms 淡出 -->
-        <Image x:Name="TransitionSnapshot" Grid.RowSpan="2" Stretch="Fill"
-               IsVisible="False" IsHitTestVisible="False"/>
-
     </Grid>
 </UserControl>

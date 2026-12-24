@@ -17,17 +17,21 @@ namespace EveningSelfStudyClock.Views;
 /// <summary>只占用 Shell 的覆盖层。测量不会撑大 Shell 或改变时钟、玻璃目标的坐标。</summary>
 public sealed class TimetableOverlay : Panel
 {
-    private static readonly ClockBrushes Fallback = ClockBrushes.From(ClockTheme.Dark);
-    private static readonly IBrush LightTint = Brush.Parse("#E6FFFFFF");
-    private static readonly IBrush DarkTint = Brush.Parse("#CE191B20");
+    private static readonly ClockBrushes Dark = ClockBrushes.From(ClockTheme.Dark);
+    private static readonly ClockBrushes Light = ClockBrushes.From(ClockTheme.Light);
+    private static readonly IBrush LightTint = Brush.Parse("#82FFFFFF");
+    private static readonly IBrush DarkTint = Brush.Parse("#80000000");
     private readonly ThemeVariantScope _theme = new();
     private readonly Grid _surface = new();
     private readonly Border _tint = new();
     private readonly Border _pickerBody = new() { CornerRadius = new CornerRadius(12), Padding = new Thickness(10) };
-    private ClockBrushes _chrome = Fallback;
+    private ClockBrushes _chrome = Dark;
+    private readonly VisualTween _reveal = new();
+    private readonly TranslateTransform _slide = new();
+    internal bool IsOpen { get; private set; }
     private readonly Grid _strip = new() { Background = Brushes.Transparent, ClipToBounds = true };
     private readonly Grid _frost = new() { IsHitTestVisible = false };
-    private readonly FrostedCardBackdrop _backdrop = new() { Radius = 0 };
+    private readonly FrostedCardBackdrop _backdrop = new() { Radius = 0, LocalBlurFallback = true };
     private readonly StackPanel _lessons = new();
     private readonly ScrollViewer _scroll = new();
     private readonly Button _date = new()
@@ -72,6 +76,7 @@ public sealed class TimetableOverlay : Panel
         _strip.Children.Add(_frost);
         _frost.Children.Add(_backdrop);
         _frost.Children.Add(_tint);
+        _content.RenderTransform = _slide;
         _strip.Children.Add(_content);
         _date.Content = new StackPanel
         {
@@ -108,9 +113,20 @@ public sealed class TimetableOverlay : Panel
     internal void RefreshAppearance()
     {
         var vm = DataContext as FullScreenClockViewModel;
-        _chrome = vm?.Chrome ?? Fallback;
+        var settings = Plugin.Settings;
+        var layer = _backdrop.Layer;
+        var wallpaper = layer?.HasWallpaper == true;
+        var light = vm?.Chrome.IsLight ?? ActualThemeVariant == ThemeVariant.Light;
+        // 自动档的主时钟刻意反衬壁纸；课表是覆盖层，跟随壁纸本身的明暗。
+        if (wallpaper && settings is { BackgroundEnabled: true, BackgroundThemeMode: (int)BackgroundThemeMode.Auto }
+            && ClockThemeApplier.BackgroundIsDark(settings) is { } dark)
+            light = !dark;
+        _chrome = light ? Light : Dark;
         _theme.RequestedThemeVariant = _chrome.IsLight ? ThemeVariant.Light : ThemeVariant.Dark;
-        _tint.Background = _chrome.IsLight ? LightTint : DarkTint;
+        _backdrop.IsVisible = wallpaper;
+        _tint.Background = wallpaper
+            ? (light ? LightTint : DarkTint)
+            : layer?.ThemeBackground ?? Brushes.Transparent;
         _pickerBody.Background = _chrome.PopupBackground;
         _date.Foreground = _chrome.TextBody;
         if (vm != null) TextElement.SetFontFamily(_surface, vm.ClockFontFamily);
@@ -172,6 +188,9 @@ public sealed class TimetableOverlay : Panel
     internal void Show(BackdropLayer layer, bool right)
     {
         ClosePicker();
+        var opening = !IsOpen;
+        var wasVisible = IsVisible;
+        IsOpen = true;
         _right = right;
         _backdrop.Layer = layer;
         _strip.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
@@ -184,9 +203,9 @@ public sealed class TimetableOverlay : Panel
             GradientStops = new GradientStops
             {
                 new(Colors.Transparent, 0),
-                new(Color.FromArgb(55, 0, 0, 0), .09),
-                new(Color.FromArgb(205, 0, 0, 0), .26),
-                new(Colors.Black, .44)
+                new(Color.FromArgb(46, 0, 0, 0), .10),
+                new(Color.FromArgb(185, 0, 0, 0), .30),
+                new(Colors.Black, .56)
             }
         };
         _frost.OpacityMask = fade;
@@ -195,15 +214,46 @@ public sealed class TimetableOverlay : Panel
         _scroll.HorizontalScrollBarVisibility = right ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
         _scroll.VerticalScrollBarVisibility = right ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
         _content.Margin = right ? new Thickness(0, 10, 0, 6) : new Thickness(12, 14, 6, 2);
-        _date.Margin = right ? new Thickness(26, 0, 6, 4) : new Thickness(0, 0, 8, 10);
+        _date.Margin = right ? new Thickness(26, 0, 6, 4) : new Thickness(0, 0, 8, 17);
         RefreshAppearance();
         _displayDate = default;
         IsVisible = true;
+        if (opening)
+        {
+            if (!wasVisible) _strip.Opacity = 0;
+            Reveal(true);
+        }
     }
 
-    internal void Hide()
+    private void Reveal(bool show)
+    {
+        var start = _strip.Opacity;
+        var end = show ? 1d : 0d;
+        _reveal.Start(this, show ? 185 : 125, progress =>
+        {
+            var opacity = start + (end - start) * progress;
+            _strip.Opacity = opacity;
+            // 只移动文字与标尺，磨砂取样点始终和背景图对齐。
+            _slide.X = _right ? 14 * (1 - opacity) : 0;
+            _slide.Y = _right ? 0 : 10 * (1 - opacity);
+        }, show ? null : ClearStrip);
+    }
+
+    internal void Hide(bool animate = false)
     {
         ClosePicker();
+        IsOpen = false;
+        IsHitTestVisible = false;
+        if (animate && _strip.Opacity > 0) Reveal(false);
+        else
+        {
+            _reveal.Stop();
+            ClearStrip();
+        }
+    }
+
+    private void ClearStrip()
+    {
         IsVisible = false;
         _backdrop.Layer = null;
         _shown.Clear();
@@ -220,7 +270,8 @@ public sealed class TimetableOverlay : Panel
         int active = -1, completed = 0;
         foreach (var slot in day.Slots)
         {
-            if (!slot.IsClass || slot.HideByDefault && !ReferenceEquals(slot, current)) continue;
+            // 全天表列出每节已启用的课，包括 CI 主界面只在上课时显示的课。
+            if (!slot.IsClass) continue;
             if (ReferenceEquals(slot, current)) active = _pending.Count;
             else if (day.Date == now.Date && slot.End < now.TimeOfDay) completed++;
             _pending.Add(slot);
@@ -278,7 +329,7 @@ public sealed class TimetableOverlay : Panel
         if (_right)
             _strip.Width = Math.Min(Bounds.Width, Math.Max(_date.DesiredSize.Width + 8, Math.Min(widest, 7 * font) + 52 + font));
         else
-            _strip.Height = Math.Min(Bounds.Height, Math.Max(_date.DesiredSize.Height, tallest + 14) + 16);
+            _strip.Height = Math.Min(Bounds.Height, Math.Max(_date.DesiredSize.Height, tallest + 21) + 16);
         int count = _lessons.Children.Count;
         _focusIndex = _current >= 0 ? _current : Math.Min(_completed, count - 1);
         if (!_right && length > 0 && total > length)
@@ -315,8 +366,6 @@ public sealed class TimetableOverlay : Panel
 
     private sealed class LessonCell : Decorator
     {
-        private static readonly IBrush LightAccent = Brush.Parse(ClockTheme.Light.CourseInfoColor);
-        private static readonly IBrush DarkAccent = Brush.Parse(ClockTheme.Dark.CourseInfoColor);
         private readonly bool _vertical, _ticks, _done;
         private readonly int? _distance;
         private readonly Pen _major = new(), _minor = new();
@@ -328,10 +377,11 @@ public sealed class TimetableOverlay : Panel
             _ticks = ticks;
             _done = done;
             _distance = distance;
-            Padding = vertical ? new Thickness(24, 0, 36, 0) : new Thickness(0, 0, 0, 10);
+            Padding = vertical ? new Thickness(22, 0, 38, 0) : new Thickness(0, 0, 0, 17);
             Child = Label = new TextBlock
             {
-                Text = name, FontWeight = distance == 0 ? FontWeight.SemiBold : FontWeight.Normal,
+                Text = name, FontWeight = distance == 0 ? FontWeight.Bold : FontWeight.Normal,
+                TextDecorations = null,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 HorizontalAlignment = vertical ? HorizontalAlignment.Right : HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center
@@ -341,12 +391,23 @@ public sealed class TimetableOverlay : Panel
 
         public void ApplyPalette(ClockBrushes chrome)
         {
-            var accent = chrome.IsLight ? LightAccent : DarkAccent;
-            Label.Foreground = _distance == 0 ? accent : _done ? chrome.TextSecondary : chrome.TextPrimary;
-            _major.Brush = _distance == 0 ? accent : chrome.Divider;
-            _major.Thickness = _distance == 0 ? 3 : 1.5;
-            _minor.Brush = chrome.TextFaint;
+            Label.Foreground = _done ? chrome.TextSecondary : chrome.TextPrimary;
+            _major.Brush = _distance == 0 ? chrome.TextPrimary : chrome.TextSecondary;
+            _major.Thickness = _distance == 0 ? 2.2 : 1.4;
+            _minor.Brush = chrome.Divider;
             InvalidateVisual();
+        }
+
+        // 常态是一长多短。当前课附近三节内平滑抬高，越靠近课名，短刻度也越长。
+        internal static double TickLength(bool vertical, int? distance, int index, double pitch)
+        {
+            double proximity = Math.Max(0, 1 - Math.Abs(distance ?? 3) / 3d);
+            double lift = proximity * proximity * (3 - 2 * proximity);
+            double peak = vertical ? 12 + 16 * lift : 8 + 7 * lift;
+            if (index == 0) return peak;
+            double baseLength = vertical ? 4 : 3;
+            double falloff = Math.Max(0, 1 - Math.Abs(index) * pitch / (14 + 16 * lift));
+            return baseLength + (peak - baseLength) * .75 * falloff * falloff;
         }
 
         public override void Render(DrawingContext context)
@@ -355,14 +416,14 @@ public sealed class TimetableOverlay : Panel
             if (!_ticks) return;
             var w = Bounds.Width;
             var h = Bounds.Height;
-            var center = (_vertical ? h : w) / 2;
-            var major = _vertical ? 26d : 10d;
-            for (int i = -2; i <= 2; i++)
+            var span = _vertical ? h : w;
+            // 每个课名对齐一根主刻度；短刻度的间距约为 6px，与课程数量无关。
+            int n = Math.Max(1, (int)Math.Round((span / 6 - 1) / 2));
+            var pitch = span / (2 * n + 1);
+            for (int i = -n; i <= n; i++)
             {
-                var along = center * (1 + i * .4);
-                var length = major * (_distance is { } delta
-                    ? .22 + .78 / (1 + Math.Abs(delta + i / 5d) * .55) : .55);
-                if (i != 0) length *= .5;
+                var along = span / 2 + i * pitch;
+                var length = TickLength(_vertical, _distance, i, pitch);
                 var p = _vertical ? new Point(w - 3, along) : new Point(along, h - 2);
                 var end = _vertical ? p - new Vector(length, 0) : p - new Vector(0, length);
                 context.DrawLine(i == 0 ? _major : _minor, p, end);

@@ -2550,9 +2550,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         if (_counter.NormalCount > 0 || _counter.NoisyCount > 0)
         {
             if (_counter.NormalCount > 0)
-                list.Add(new NoisyDisplaySegment { Text = $"  一般 {_counter.NormalCount} 次", Foreground = CountNormal });
+                list.Add(new NoisyDisplaySegment { Text = $"一般 {_counter.NormalCount} 次", Foreground = CountNormal });
             if (_counter.NoisyCount > 0)
-                list.Add(new NoisyDisplaySegment { Text = $"  吵闹 {_counter.NoisyCount} 次", Foreground = CountNoisy });
+                list.Add(new NoisyDisplaySegment { Text = $"吵闹 {_counter.NoisyCount} 次", Foreground = CountNoisy });
         }
         else
         {
@@ -2638,7 +2638,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
 internal sealed record TimeSlot
 {
-    public bool HideByDefault { get; init; }
     public TimeSpan Start { get; set; }
     public TimeSpan End { get; set; }
     public bool IsClass { get; set; }

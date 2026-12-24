@@ -28,6 +28,8 @@ public sealed class FrostedCardBackdrop : Control
     public static readonly StyledProperty<BackdropLayer?> LayerProperty =
         AvaloniaProperty.Register<FrostedCardBackdrop, BackdropLayer?>(nameof(Layer));
 
+    // 课表在半透明或关闭玻璃时也可只模糊自身这一条，不额外生成整张壁纸。
+    internal bool LocalBlurFallback { get; init; }
     private BackdropLayer? _hooked;
 
     static FrostedCardBackdrop()
@@ -74,11 +76,16 @@ public sealed class FrostedCardBackdrop : Control
         if (_hooked is not null) _hooked.BackdropChanged -= OnBackdropChanged;
         _hooked = layer;
         if (_hooked is not null) _hooked.BackdropChanged += OnBackdropChanged;
-
-        InvalidateVisual();
+        OnBackdropChanged(null, EventArgs.Empty);
     }
 
-    private void OnBackdropChanged(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnBackdropChanged(object? sender, EventArgs e)
+    {
+        if (LocalBlurFallback)
+            Effect = _hooked is { HasWallpaper: true, HasBlurredBackdrop: false }
+                ? new BlurEffect { Radius = 10 } : null;
+        InvalidateVisual();
+    }
 
     public override void Render(DrawingContext context)
     {
@@ -90,6 +97,6 @@ public sealed class FrostedCardBackdrop : Control
         // 这块在背景层坐标里的位置：由它算该从模糊图的哪儿裁
         if (this.TranslatePoint(default, layer) is not { } origin) return;
 
-        layer.DrawFrostedCard(context, new Rect(origin, Bounds.Size), Radius, Tint);
+        layer.DrawFrostedCard(context, new Rect(origin, Bounds.Size), Radius, Tint, LocalBlurFallback);
     }
 }

@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using EveningSelfStudyClock.Helpers;
 using EveningSelfStudyClock.Models;
 
@@ -27,6 +28,13 @@ public sealed class GlassTarget
 
     /// <summary>圆角。</summary>
     public double Radius { get; init; } = 12;
+    internal bool CastShadow { get; init; } = true;
+    internal Vector ResizeDelta;
+    internal double Anchor;
+
+    internal Rect DisplayRect(Rect rect) => ResizeDelta == default ? rect : new Rect(
+        rect.X - ResizeDelta.X * Anchor, rect.Y - ResizeDelta.Y * .5,
+        Math.Max(1, rect.Width + ResizeDelta.X), Math.Max(1, rect.Height + ResizeDelta.Y));
 }
 
 /// <summary>
@@ -268,6 +276,9 @@ public sealed class BackdropLayer : Control
     /// </summary>
     public event EventHandler? BackdropChanged;
 
+    internal bool HasWallpaper => _imagePath.Length > 0;
+    internal IBrush ThemeBackground => _themeBgBrush;
+
     /// <summary>
     /// 手上有没有烘好的模糊底图。只有「磨砂 / 真•◯◯玻璃」档（或「完整显示」的留白填充）才烘它。
     /// 关于窗口拿它决定：能不能把大屏整个糊掉再弹（没有模糊图时只能走纯色底）。
@@ -296,12 +307,12 @@ public sealed class BackdropLayer : Control
     /// 给内容层上的卡片画一块磨砂底：把整张模糊背景按**同一套映射**裁出这一块。
     ///
     /// 与玻璃层里的磨砂（<see cref="DrawBlurredBackdrop"/>）算式一致，只是坐标系换成卡片自己的局部坐标，
-    /// 所以卡片里外透出来的画面对得上。没有模糊图（玻璃关着、也没开「完整显示」）时什么也不画，
-    /// 由卡片自己的底���色兜着。
+    /// 没有模糊图时，课表可以选择取原图，再由控件对这一小块做局部模糊。
     /// </summary>
-    public void DrawFrostedCard(DrawingContext context, Rect rectInLayer, double radius, IBrush? tint)
+    public void DrawFrostedCard(DrawingContext context, Rect rectInLayer, double radius, IBrush? tint, bool allowSharp = false)
     {
-        if (_image?.Blur is not { } blur) return;
+        var blur = _image?.Blur ?? (allowSharp ? _image?.Sharp : null);
+        if (blur == null) return;
 
         var size = Bounds.Size;
         if (size.Width < 2 || size.Height < 2) return;
@@ -672,15 +683,20 @@ public sealed class BackdropLayer : Control
         {
             // 课表覆盖按钮等内容时只跳过绘制，保留原位的玻璃缓存。
             if (p.Target.Visual.Opacity == 0) continue;
-            var rr = new RoundedRect(p.Rect, p.Radius);
+            var rect = p.Target.DisplayRect(p.Rect);
+            var rr = new RoundedRect(rect, p.Radius);
             if (liquid && !p.NeedsBake && p.RasterScale > 0 && p.Bitmap is { } bitmap)
             {
-                DrawPanel(context, p, bitmap);
+                using (context.PushClip(rr))
+                {
+                    if (rect == p.Rect) DrawPanel(context, p, bitmap);
+                    else context.DrawImage(bitmap, rect);
+                }
                 continue;
             }
 
             if ((frosted || liquid) && _image?.Blur is { } blur)
-                DrawBlurredBackdrop(context, blur, p.Rect, rr, size, veil);
+                DrawBlurredBackdrop(context, blur, rect, rr, size, veil);
 
             context.DrawRectangle(_glassFill, null, rr);
         }
@@ -688,7 +704,8 @@ public sealed class BackdropLayer : Control
         // 所有玻璃底画完再画边缘，重叠时后面的底图不会盖住前面的描边。
         foreach (var p in _panels)
             if (p.Target.Visual.Opacity != 0)
-                context.DrawRectangle(null, _glassPen, new RoundedRect(p.Rect, p.Radius), _glassShadows);
+                context.DrawRectangle(null, _glassPen, new RoundedRect(p.Target.DisplayRect(p.Rect), p.Radius),
+                    p.Target.CastShadow ? _glassShadows : default);
     }
 
     /// <summary>
@@ -767,7 +784,10 @@ public sealed class BackdropLayer : Control
             var b = v.Bounds;
             if (b.Width <= 0.5 || b.Height <= 0.5) continue;
 
-            var p = v.TranslatePoint(default, this);
+            // 忽略组件自身短暂的缩放。动画帧不能变成新的烘焙坐标。
+            var p = t.ResizeDelta == default
+                ? v.TranslatePoint(default, this)
+                : v.GetVisualParent()?.TranslatePoint(b.Position, this);
             if (p is not { } origin) continue;
 
             var rect = new Rect(origin.X - t.InsetX, origin.Y - t.InsetY,
@@ -1444,7 +1464,8 @@ public sealed class BackdropLayer : Control
     private void RequestRebuild()
     {
         _needsRebuild = true;
-        if (Bounds.Width > 1) TryStartRebuild(Bounds.Size);
+        // Shell 正在重排时，等 ArrangeOverride 给出最终尺寸，避免先按旧宽度解码一次。
+        if (IsArrangeValid && Bounds.Width > 1) TryStartRebuild(Bounds.Size);
     }
 
     private bool WantBlurNow()

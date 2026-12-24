@@ -148,42 +148,44 @@
                             BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
                             BorderThickness="1"
                             IsVisible="{Binding IsCourseInfoSectionExpanded}">
-                        <StackPanel Spacing="4" IsEnabled="{Binding ShowCourseInfo}">
-                            <CheckBox FontSize="13"
-                                      IsChecked="{Binding CourseInfoBetweenClockAndMeter, Mode=TwoWay}"
-                                      Content="课程信息显示在时钟与音量条之间"/>
-                            <CheckBox FontSize="13" IsChecked="{Binding ShowBellTime}">
-                                <TextBlock Text="显示精确打铃时间" FontSize="13" VerticalAlignment="Center"/>
-                            </CheckBox>
+                        <StackPanel Spacing="6">
+                            <StackPanel Spacing="4" IsEnabled="{Binding ShowCourseInfo}">
+                                <CheckBox FontSize="13"
+                                          IsChecked="{Binding CourseInfoBetweenClockAndMeter, Mode=TwoWay}"
+                                          Content="课程信息显示在时钟与音量条之间"/>
+                                <CheckBox FontSize="13" IsChecked="{Binding ShowBellTime}">
+                                    <TextBlock Text="显示精确打铃时间" FontSize="13" VerticalAlignment="Center"/>
+                                </CheckBox>
+                            </StackPanel>
+                            <StackPanel Spacing="5" DataContext="{Binding TimetableSettings}">
+                                <TextBlock Text="课表浮层" FontSize="14"/>
+                                <TextBlock Text="鼠标悬停课程信息可预览课表，点击或轻点可固定，点击空白处收起。"
+                                           FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+                                <CheckBox IsChecked="{Binding TimetableFollowsCourse, Mode=TwoWay}" FontSize="13"
+                                          Content="跟随课程信息位置"/>
+                                <TextBlock IsVisible="{Binding TimetableFollowsCourse}" Margin="26,0,0,4"
+                                           Text="课程信息在时钟与音量条之间时，课表从右侧展开。在底部时，课表从底部展开。"
+                                           FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+                                <CheckBox IsVisible="{Binding !TimetableFollowsCourse}"
+                                          IsChecked="{Binding TimetableOnRight, Mode=TwoWay}" FontSize="13"
+                                          Content="在右侧纵向显示（关闭后在底部横向显示）"/>
+                                <CheckBox IsChecked="{Binding AutoShowTimetable, Mode=TwoWay}" FontSize="13"
+                                          Content="在指定时段自动展开课表"/>
+                                <StackPanel Spacing="4" IsVisible="{Binding AutoShowTimetable}">
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="开始" VerticalAlignment="Center"/>
+                                        <TimePicker ClockIdentifier="24HourClock" SelectedTime="{Binding TimetableStart, Mode=TwoWay}"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <TextBlock Text="结束" VerticalAlignment="Center"/>
+                                        <TimePicker ClockIdentifier="24HourClock" SelectedTime="{Binding TimetableEnd, Mode=TwoWay}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="跟随 ClassIsland 时间。开始和结束相同为全天，手动收起后本时段不再自动展开。"
+                                               FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+                                </StackPanel>
+                            </StackPanel>
                         </StackPanel>
                     </Border>
-                    <StackPanel Spacing="5" DataContext="{Binding TimetableSettings}">
-                        <TextBlock Text="课表浮层" FontSize="14"/>
-                        <TextBlock Text="点击大屏右下角的日历或课程信息展开，点击空白处收起。"
-                                   FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
-                        <CheckBox IsChecked="{Binding TimetableFollowsCourse, Mode=TwoWay}" FontSize="13"
-                                  Content="跟随课程信息位置"/>
-                        <TextBlock IsVisible="{Binding TimetableFollowsCourse}" Margin="26,0,0,4"
-                                   Text="课程信息在时钟与音量条之间时，课表从右侧展开。在底部时，课表从底部展开。"
-                                   FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
-                        <CheckBox IsVisible="{Binding !TimetableFollowsCourse}"
-                                  IsChecked="{Binding TimetableOnRight, Mode=TwoWay}" FontSize="13"
-                                  Content="在右侧纵向显示（关闭后在底部横向显示）"/>
-                        <CheckBox IsChecked="{Binding AutoShowTimetable, Mode=TwoWay}" FontSize="13"
-                                  Content="在指定时段自动展开课表"/>
-                        <StackPanel Spacing="4" IsVisible="{Binding AutoShowTimetable}">
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <TextBlock Text="开始" VerticalAlignment="Center"/>
-                                <TimePicker ClockIdentifier="24HourClock" SelectedTime="{Binding TimetableStart, Mode=TwoWay}"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                <TextBlock Text="结束" VerticalAlignment="Center"/>
-                                <TimePicker ClockIdentifier="24HourClock" SelectedTime="{Binding TimetableEnd, Mode=TwoWay}"/>
-                            </StackPanel>
-                            <TextBlock Text="跟随 ClassIsland 时间。开始和结束相同为全天，手动收起后本时段不再自动展开。"
-                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
-                        </StackPanel>
-                    </StackPanel>
                     <CheckBox IsChecked="{Binding ShowNoisyCounter}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI ChartColumn}" FontSize="13"/>

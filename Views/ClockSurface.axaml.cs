@@ -5,9 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Media.Transformation;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using EveningSelfStudyClock.Helpers;
@@ -136,13 +134,19 @@ public partial class ClockSurface : UserControl
         DismissGlassFallbackNotice();
         StopMarquee(AlertDetailScroll);
         CloseQuickSettings();
-        HideTimetable();
+        StopSurfaceMotion();
+        HideTimetable(immediately: true);
         DismissAboutPopup();
         Backdrop.Suspend();
     }
 
     public void ResumeVisualWork()
     {
+        if (Plugin.Settings is { } settings && _appliedRegion != settings.DisplayRegion)
+        {
+            StopSurfaceMotion();
+            ApplyDisplayRegion();
+        }
         Backdrop.Resume();
         if (!IsPreview && TopLevel.GetTopLevel(this) is FullScreenClockWindow) StartFrameDropWatch();
         PublishGlassAppearance();
@@ -404,9 +408,12 @@ public partial class ClockSurface : UserControl
             or nameof(PluginSettings.AutoGlassFallback) or nameof(PluginSettings.GlassMode))
             ResetFrameWatch();
         if (e.PropertyName is nameof(PluginSettings.AdjustingLayout))
+        {
+            StopComponentMotion();
             UpdateQuickSettingsOpacity();
+        }
 
-        if (e.PropertyName == nameof(PluginSettings.EffectiveTimetableOnRight) && Timetable.IsVisible &&
+        if (e.PropertyName == nameof(PluginSettings.EffectiveTimetableOnRight) && Timetable.IsOpen &&
             sender is PluginSettings settings && settings.EffectiveTimetableOnRight != _timetableRight)
             ShowTimetable(settings.EffectiveTimetableOnRight);
         if (e.PropertyName is nameof(PluginSettings.AutoShowTimetable) or nameof(PluginSettings.TimetableStart)
@@ -423,7 +430,7 @@ public partial class ClockSurface : UserControl
         if (e.PropertyName is nameof(PluginSettings.DisplayRegion)
             or nameof(PluginSettings.VisibleWidthPercent))
         {
-            ApplyDisplayRegion();
+            ChangeDisplayRegion();
             return;
         }
 
@@ -484,21 +491,18 @@ public partial class ClockSurface : UserControl
                 new() { Visual = DateBlock },
                 new() { Visual = ClockBox, InsetX = 16, InsetY = 8, Radius = 16 },
                 new() { Visual = VolumePanel, InsetX = 16, InsetY = 8, Radius = 16 },
-                new() { Visual = CounterStrip },
+                new() { Visual = CounterStrip, InsetX = 10, InsetY = 5, CastShadow = false },
                 new() { Visual = CourseInfoBox },
                 new() { Visual = ButtonBar },
                 new() { Visual = ReminderPanel },
             };
 
             // 位置和尺寸统一在布局完成后逐块比较；可见性变化也主动通知背景。
-            foreach (var target in new Control[]
-                     {
-                         WeatherBlock, RainBlock, CountdownBlock, ReminderTextBlock,
-                         AlertDetailScroll, DateBlock, ClockBox, VolumePanel,
-                         CounterStrip, CourseInfoBox, ButtonBar, ReminderPanel,
-                     })
+            foreach (var target in Backdrop.GlassTargets)
             {
-                target.PropertyChanged += OnGlassTargetPropertyChanged;
+                var component = (Control)target.Visual;
+                component.PropertyChanged += OnGlassTargetPropertyChanged;
+                component.SizeChanged += (_, e) => AnimateComponent(target, component, e);
             }
 
             // 设置页里改背景/玻璃相关项 → 立刻生效，不用重开窗口。
@@ -521,10 +525,6 @@ public partial class ClockSurface : UserControl
 
     private void OnClockViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (Timetable.IsVisible && e.PropertyName is nameof(FullScreenClockViewModel.Chrome)
-            or nameof(FullScreenClockViewModel.ClockFontFamily) or nameof(FullScreenClockViewModel.CourseInfoFontSize))
-            Timetable.RefreshAppearance();
-
         // 换主题 / 自动配色下换背景色 → 玻璃的底色、描边、留白色整批跟着变
         if (e.PropertyName is nameof(FullScreenClockViewModel.Chrome)
             or nameof(FullScreenClockViewModel.BackgroundColor))
@@ -532,6 +532,11 @@ public partial class ClockSurface : UserControl
             ApplyButtonHalo();
             ApplyBackdrop();
         }
+
+        if (Timetable.IsOpen && e.PropertyName is nameof(FullScreenClockViewModel.Chrome)
+            or nameof(FullScreenClockViewModel.BackgroundColor)
+            or nameof(FullScreenClockViewModel.ClockFontFamily) or nameof(FullScreenClockViewModel.CourseInfoFontSize))
+            Timetable.RefreshAppearance();
 
         // 预览占位内容跟着这些状态走（上课了就把假内容撤掉）
         if (e.PropertyName is nameof(FullScreenClockViewModel.CourseInfoText)
@@ -563,6 +568,7 @@ public partial class ClockSurface : UserControl
         var vm = DataContext as FullScreenClockViewModel;
         var preview = IsPreview && vm is not null;
 
+        CounterSegments.IsVisible = vm?.NoisyDisplaySegments.Count > 0;
         var counterOn = Plugin.Settings?.ShowNoisyCounter ?? true;
         PreviewCounterPlaceholder.IsVisible = preview && counterOn && vm!.NoisyDisplaySegments.Count == 0;
         PreviewCoursePlaceholder.IsVisible = preview && string.IsNullOrWhiteSpace(vm!.CourseInfoText);
@@ -630,11 +636,13 @@ public partial class ClockSurface : UserControl
 
         Backdrop.SetPalette(vm.Chrome, ParseColorOrDefault(vm.BackgroundColor, Colors.Black));
         ApplyQuakeFrost(vm);
+        var hadWallpaper = Backdrop.HasWallpaper;
         Backdrop.Apply(on ? BackgroundImageStore.ResolvePath(settings.BackgroundImageFile) : null,
                        stretch, settings.BackgroundDim,
                        on ? settings.GlassMode : (int)GlassMode.Off,
                        settings.GlassOpacity, settings.GlassBlurRadius, settings.GlassRefraction,
                        settings.GlassFrost, settings.AdjustingLayout, settings.AutoGlassFallback, resetAdaptiveQuality);
+        if (Timetable.IsOpen && hadWallpaper != Backdrop.HasWallpaper) Timetable.RefreshAppearance();
         PublishGlassAppearance();
     }
 
@@ -688,74 +696,6 @@ public partial class ClockSurface : UserControl
     private (int Region, double Percent)? _loggedDisplayRegion;
     private int? _appliedRegion;   // 上次应用过的显示区域，用来判断「是不是真的换了区域」
 
-    /// <summary>半屏 / 全屏切换的过渡：切换瞬间截下旧画面盖在最上层，320ms 淡出。</summary>
-    private async void PlayRegionTransition()
-    {
-        var size = Bounds.Size;
-        if (size.Width < 2 || size.Height < 2) return;
-        var gen = ++_transitionGen;
-        RenderTargetBitmap? shot = null;
-        try
-        {
-            BackgroundDiagnostics.Write("region-transition", "begin");
-            var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
-            var pixel = new PixelSize(
-                Math.Max(1, (int)Math.Ceiling(size.Width * scale)),
-                Math.Max(1, (int)Math.Ceiling(size.Height * scale)));
-            shot = new RenderTargetBitmap(pixel, new Vector(96 * scale, 96 * scale));
-            shot.Render(this);
-            BackgroundDiagnostics.Write("region-transition", $"captured {pixel.Width}x{pixel.Height} scale={scale:0.##}");
-
-            TransitionSnapshot.Source = shot;
-            TransitionSnapshot.Opacity = 1;
-            TransitionSnapshot.IsVisible = true;
-
-            await RegionTransitionAnimation.RunAsync(TransitionSnapshot);
-        }
-        catch (Exception ex)
-        {
-            BackgroundDiagnostics.Write("region-transition", $"failed {ex.GetType().Name}: {ex.Message}");
-        }
-        finally
-        {
-            if (gen == _transitionGen)
-            {
-                TransitionSnapshot.IsVisible = false;
-                TransitionSnapshot.Source = null;
-            }
-            shot?.Dispose();
-        }
-    }
-
-    private int _transitionGen;
-
-    private static readonly Animation RegionTransitionAnimation = new()
-    {
-        Duration = TimeSpan.FromMilliseconds(320),
-        Easing = new CubicEaseOut(),
-        FillMode = FillMode.Forward,
-        Children =
-        {
-            new KeyFrame
-            {
-                Cue = new Cue(0d),
-                Setters =
-                {
-                    new Setter(Visual.OpacityProperty, 1d),
-                },
-            },
-            new KeyFrame
-            {
-                Cue = new Cue(1d),
-                Setters =
-                {
-                    new Setter(Visual.OpacityProperty, 0d),
-                },
-            },
-        },
-    };
-
-
     private void ApplyDisplayRegion()
     {
         var full = Bounds.Width;
@@ -776,14 +716,8 @@ public partial class ClockSurface : UserControl
             BackgroundDiagnostics.Write("display-region", $"region={display.Region} visiblePercent={display.Percent:0.#}");
         }
 
-        // 半屏 / 全屏切换：先截下旧画面，再改布局，让它淡出。
-        // 只在「区域真的变了」时播；拖可见宽度滑块时区域没变，仍旧走 AdjustingLayout 的白线冻结。
-        var regionChanged = _appliedRegion is not null && _appliedRegion != display.Region;
+        if (_appliedRegion != display.Region) Backdrop.InvalidateArrange();
         _appliedRegion = display.Region;
-        BackgroundDiagnostics.Write("region-transition", $"apply region={display.Region} changed={regionChanged} adjusting={settings.AdjustingLayout} top={TopLevel.GetTopLevel(this)?.GetType().Name}");
-        if (regionChanged && !IsPreview && settings.AdjustingLayout != true
-            && TopLevel.GetTopLevel(this) is FullScreenClockWindow)
-            PlayRegionTransition();
 
         if (!narrowed)
         {
@@ -810,7 +744,7 @@ public partial class ClockSurface : UserControl
 
         // 日期、天气、提醒面板贴可见的那一侧：左半屏靠左，右半屏靠右
         ApplyRegionAlignment(narrowed && region == 2);
-        if (Timetable.IsVisible) ApplyTimetableCoverage();
+        if (Timetable.IsOpen) ApplyTimetableCoverage();
 
         // 半屏时背景填充方式被锁成「铺满整屏」，这里让背景层重新取一次参数
         ApplyBackdrop();
@@ -952,7 +886,7 @@ public partial class ClockSurface : UserControl
     /// </summary>
     private void OnEmptyAreaPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (IsPreview || Timetable.IsVisible) return;
+        if (IsPreview || Timetable.IsOpen) return;
         if (IsQuickSettingsOpen) return;   // 面板开着时点黑屏区是关面板，不算「三击退出半屏」
         if (Plugin.Settings is not { } settings) return;
         if (!settings.HalfScreenQuickToggle) return;   // 快速切换开关关掉后手势不生效

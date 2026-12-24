@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using EveningSelfStudyClock.Models;
 using EveningSelfStudyClock.Services;
@@ -7,16 +8,37 @@ namespace EveningSelfStudyClock.Views;
 
 public partial class ClockSurface
 {
-    private bool _timetableRight, _openedByPeriod;
+    private bool _timetableRight, _openedByPeriod, _hoverPreview;
     private DateTime? _selectedDate, _dismissedPeriod;
     private DaySchedule? _selectedSchedule;
     private long _nextScheduleRead;
 
+    private bool CanOpenTimetable => !IsPreview && !IsQuickSettingsOpen && !EarthquakeAlertLayer.IsVisible;
+
+    private void CourseInfo_PointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer.Type != PointerType.Mouse || !CanOpenTimetable || Timetable.IsOpen) return;
+        // 预览不接管命中测试，否则浮层盖住课程时会立刻触发移出，再反复开合。
+        _hoverPreview = true;
+        ShowTimetable(Plugin.Settings?.EffectiveTimetableOnRight ?? false);
+    }
+
+    private void CourseInfo_PointerExited(object? sender, PointerEventArgs e)
+    {
+        if (_hoverPreview && e.Pointer.Type == PointerType.Mouse) HideTimetable();
+    }
+
     private void OpenTimetable(object? sender, RoutedEventArgs e)
     {
         e.Handled = true;
-        if (IsPreview || IsQuickSettingsOpen || Timetable.IsVisible) return;
+        if (!CanOpenTimetable) return;
+        _hoverPreview = false;
         _openedByPeriod = false;
+        if (Timetable.IsOpen)
+        {
+            Timetable.IsHitTestVisible = true;
+            return;
+        }
         ShowTimetable(Plugin.Settings?.EffectiveTimetableOnRight ?? false);
     }
 
@@ -24,6 +46,7 @@ public partial class ClockSurface
     {
         _timetableRight = right;
         RulesPopup.IsOpen = false;
+        Timetable.IsHitTestVisible = !_hoverPreview;
         Timetable.Show(Backdrop, right);
         ApplyTimetableCoverage();
         UpdateSelectedSchedule(force: true);
@@ -32,7 +55,8 @@ public partial class ClockSurface
     // 保留每个控件的实测尺寸和玻璃目标。只隐藏被课表取代的内容。
     private void ApplyTimetableCoverage()
     {
-        var open = Timetable.IsVisible;
+        StopComponentMotion();
+        var open = Timetable.IsOpen;
         ButtonBar.Opacity = CourseInfoBox.Opacity = open ? 0 : 1;
         ButtonBar.IsEnabled = !open;
         CounterStrip.Opacity = open && !_timetableRight ? 0 : 1;
@@ -42,7 +66,7 @@ public partial class ClockSurface
 
     internal bool CloseTimetable()
     {
-        if (!Timetable.IsVisible) return false;
+        if (!Timetable.IsOpen) return false;
         if (Timetable.ClosePicker()) return true;
         if (DataContext is FullScreenClockViewModel vm && Plugin.Settings is { } settings)
             _dismissedPeriod = ActivePeriod(vm.VirtualNow, settings);
@@ -50,10 +74,11 @@ public partial class ClockSurface
         return true;
     }
 
-    private void HideTimetable()
+    private void HideTimetable(bool immediately = false)
     {
         if (!Timetable.IsVisible) return;
-        Timetable.Hide();
+        _hoverPreview = false;
+        Timetable.Hide(animate: !immediately);
         ApplyTimetableCoverage();
         _selectedDate = null;
         _selectedSchedule = null;
@@ -74,8 +99,14 @@ public partial class ClockSurface
     {
         if (IsPreview || Plugin.Settings is not { } settings) return;
         var period = ActivePeriod(now, settings);
+        if (_hoverPreview && period != null && period != _dismissedPeriod)
+        {
+            _hoverPreview = false;
+            _openedByPeriod = true;
+            Timetable.IsHitTestVisible = true;
+        }
         if (_openedByPeriod && period == null) HideTimetable();
-        if (!Timetable.IsVisible)
+        if (!Timetable.IsOpen)
         {
             if (period == null || period == _dismissedPeriod || IsQuickSettingsOpen || EarthquakeAlertLayer.IsVisible) return;
             _openedByPeriod = true;
