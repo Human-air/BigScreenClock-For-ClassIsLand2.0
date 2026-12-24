@@ -26,7 +26,7 @@ public partial class ClockSurface
         double start = Shell.Opacity;
         // 两段共用时钟。丢帧时直接追到当前进度，不从迟到的那一帧重新计时。
         bool switched = false;
-        _regionFade.Start(Shell, 300, t =>
+        _regionFade.Start(Shell, 510, t =>
         {
             const double split = .4;
             if (t < split)
@@ -89,7 +89,7 @@ public partial class ClockSurface
         control.RenderTransformOrigin = new RelativePoint(target.Anchor, .5, RelativeUnit.Relative);
         control.RenderTransform = scale;
         // 只插值画面。文字轻微缩放，玻璃按实际宽度过渡，折射缓存只按最终布局生成。
-        tween.Start(control, 210, t =>
+        tween.Start(control, 360, t =>
         {
             var delta = new Vector(dx * (1 - t), dy * (1 - t));
             target.ResizeDelta = delta;

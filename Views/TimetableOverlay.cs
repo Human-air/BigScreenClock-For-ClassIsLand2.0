@@ -229,7 +229,7 @@ public sealed class TimetableOverlay : Panel
     {
         var start = _strip.Opacity;
         var end = show ? 1d : 0d;
-        _reveal.Start(this, show ? 185 : 125, progress =>
+        _reveal.Start(this, show ? 360 : 125, progress =>
         {
             var opacity = start + (end - start) * progress;
             _strip.Opacity = opacity;
