@@ -17,7 +17,7 @@ public partial class ClockSurface
         e.Handled = true;
         if (IsPreview || IsQuickSettingsOpen || Timetable.IsVisible) return;
         _openedByPeriod = false;
-        ShowTimetable(Plugin.Settings?.TimetableOnRight ?? true);
+        ShowTimetable(Plugin.Settings?.EffectiveTimetableOnRight ?? false);
     }
 
     private void ShowTimetable(bool right)
@@ -79,7 +79,7 @@ public partial class ClockSurface
         {
             if (period == null || period == _dismissedPeriod || IsQuickSettingsOpen || EarthquakeAlertLayer.IsVisible) return;
             _openedByPeriod = true;
-            ShowTimetable(settings.TimetableOnRight);
+            ShowTimetable(settings.EffectiveTimetableOnRight);
             return;
         }
         UpdateSelectedSchedule(force: false);

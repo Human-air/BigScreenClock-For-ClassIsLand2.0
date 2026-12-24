@@ -474,6 +474,7 @@ public class PluginSettings : INotifyPropertyChanged
             if (_courseInfoBetweenClockAndMeter == value) return;
             _courseInfoBetweenClockAndMeter = value;
             OnPropertyChanged();
+            if (TimetableFollowsCourse) OnPropertyChanged(nameof(EffectiveTimetableOnRight));
         }
     }
 
@@ -490,15 +491,38 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
+    private bool _timetableFollowsCourse = true;
     private bool _timetableOnRight = true;
     private bool _autoShowTimetable;
     private TimeSpan _timetableStart = TimeSpan.FromHours(19);
     private TimeSpan _timetableEnd = TimeSpan.FromHours(22);
 
+    public bool TimetableFollowsCourse
+    {
+        get => _timetableFollowsCourse;
+        set
+        {
+            if (_timetableFollowsCourse == value) return;
+            _timetableFollowsCourse = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(EffectiveTimetableOnRight));
+        }
+    }
+
+    [JsonIgnore]
+    public bool EffectiveTimetableOnRight =>
+        TimetableFollowsCourse ? CourseInfoBetweenClockAndMeter : TimetableOnRight;
+
     public bool TimetableOnRight
     {
         get => _timetableOnRight;
-        set { if (_timetableOnRight != value) { _timetableOnRight = value; OnPropertyChanged(); } }
+        set
+        {
+            if (_timetableOnRight == value) return;
+            _timetableOnRight = value;
+            OnPropertyChanged();
+            if (!TimetableFollowsCourse) OnPropertyChanged(nameof(EffectiveTimetableOnRight));
+        }
     }
 
     public bool AutoShowTimetable

@@ -406,8 +406,9 @@ public partial class ClockSurface : UserControl
         if (e.PropertyName is nameof(PluginSettings.AdjustingLayout))
             UpdateQuickSettingsOpacity();
 
-        if (e.PropertyName == nameof(PluginSettings.TimetableOnRight) && Timetable.IsVisible)
-            ShowTimetable(Plugin.Settings!.TimetableOnRight);
+        if (e.PropertyName == nameof(PluginSettings.EffectiveTimetableOnRight) && Timetable.IsVisible &&
+            sender is PluginSettings settings && settings.EffectiveTimetableOnRight != _timetableRight)
+            ShowTimetable(settings.EffectiveTimetableOnRight);
         if (e.PropertyName is nameof(PluginSettings.AutoShowTimetable) or nameof(PluginSettings.TimetableStart)
             or nameof(PluginSettings.TimetableEnd))
             _dismissedPeriod = null;
@@ -520,6 +521,10 @@ public partial class ClockSurface : UserControl
 
     private void OnClockViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (Timetable.IsVisible && e.PropertyName is nameof(FullScreenClockViewModel.Chrome)
+            or nameof(FullScreenClockViewModel.ClockFontFamily) or nameof(FullScreenClockViewModel.CourseInfoFontSize))
+            Timetable.RefreshAppearance();
+
         // 换主题 / 自动配色下换背景色 → 玻璃的底色、描边、留白色整批跟着变
         if (e.PropertyName is nameof(FullScreenClockViewModel.Chrome)
             or nameof(FullScreenClockViewModel.BackgroundColor))
