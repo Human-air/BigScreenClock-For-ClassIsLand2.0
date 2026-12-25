@@ -102,9 +102,9 @@
                 <ScrollViewer x:Name="AlertDetailScroll" Grid.Column="1"
                               HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                               Margin="28,0,0,0" VerticalAlignment="Center"
-                              IsVisible="{Binding HasExpandedAlert}"
+                              IsVisible="False"
                               SizeChanged="DetailScroll_SizeChanged">
-                    <TextBlock Text="{Binding ExpandedAlertDetail}" FontSize="16" Foreground="{Binding Chrome.TextBody}"
+                    <TextBlock x:Name="AlertDetailText" FontSize="16" Foreground="{Binding Chrome.TextBody}"
                                TextWrapping="NoWrap" VerticalAlignment="Center"/>
                 </ScrollViewer>
                 <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
@@ -546,7 +546,6 @@
             <Popup x:Name="RulesPopup"
                    Placement="Top"
                    VerticalOffset="-8"
-                   IsOpen="{Binding ShowCountRules}"
                    IsLightDismissEnabled="False">
                 <Border Background="{Binding Chrome.PopupBackground}" CornerRadius="10" Padding="16,10"
                         BorderBrush="{Binding Chrome.PopupBorder}" BorderThickness="1" MaxWidth="720">
@@ -604,7 +603,7 @@
         </Grid>
 
         <Border x:Name="AboutShade" Grid.RowSpan="2" Background="#36000000"
-                IsVisible="False" IsHitTestVisible="False"/>
+                IsVisible="False" PointerPressed="AboutShade_PointerPressed"/>
 
         <!-- 地震提醒：整屏正中弹出（内容读自「地震预警」插件，见 EarthquakeReader）。
              这一层压在全部内容上面、跨两行、不吃鼠标事件。

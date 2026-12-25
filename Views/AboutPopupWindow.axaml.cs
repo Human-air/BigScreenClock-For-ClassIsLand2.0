@@ -11,7 +11,7 @@ namespace EveningSelfStudyClock.Views;
 /// 关于窗口：显示制作者、版本号（正式 / 测试 / 开发版）、项目仓库与演示视频链接。
 /// 60 秒自动关闭，点击窗口外（失焦）也会关闭。
 ///
-/// 配色跟大屏主题走：暗底白字 / 亮底黑字。
+/// 配色与课表一致：暗底白字 / 亮底黑字。
 /// </summary>
 public partial class AboutPopupWindow : Window
 {
@@ -24,8 +24,12 @@ public partial class AboutPopupWindow : Window
     private static readonly string PluginVersionText =
         PluginVersion.Current.Length > 0 ? PluginVersion.Current : "未知";
 
+    private readonly VisualTween _reveal = new();
     private readonly DispatcherTimer _autoCloseTimer;
-    private readonly DateTime _shownAt = DateTime.Now;
+    private long _openedAt = Environment.TickCount64;
+    internal bool CanDismissFromOutside => Environment.TickCount64 - _openedAt >= 500;
+
+    internal event Action<double>? RevealProgress;
 
     public AboutPopupWindow() : this(light: false) { }
 
@@ -34,6 +38,19 @@ public partial class AboutPopupWindow : Window
         InitializeComponent();
 
         ApplyTheme(light);
+
+        // 只在窗口内缩放面板，避免动画影响半屏窗口定位。
+        var scale = new ScaleTransform();
+        PanelBorder.RenderTransform = scale;
+        PanelBorder.RenderTransformOrigin = Avalonia.RelativePoint.Center;
+        PanelBorder.Opacity = 0;
+        Opened += (_, _) => _openedAt = Environment.TickCount64;
+        Opened += (_, _) => _reveal.Start(PanelBorder, 360, progress =>
+        {
+            scale.ScaleX = scale.ScaleY = .92 + .08 * progress;
+            PanelBorder.Opacity = progress;
+            RevealProgress?.Invoke(progress);
+        });
 
         // 版本号 + 版本类型：
         //   五位（如 1.1.1.10.6）= 本机开发版，构建时自动盖号，不对外发布；
@@ -63,14 +80,18 @@ public partial class AboutPopupWindow : Window
         // 点击窗口外 → 失焦 → 关闭（加 0.5 秒宽限期，避免刚显示就误关）
         Deactivated += (_, _) =>
         {
-            if ((DateTime.Now - _shownAt).TotalMilliseconds > 500) Close();
+            if (CanDismissFromOutside) Close();
         };
-        Closed += (_, _) => _autoCloseTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _reveal.Stop();
+            _autoCloseTimer.Stop();
+        };
     }
 
     private void ApplyTheme(bool light)
     {
-        PanelBorder.Background = light ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x1F));
+        PanelBorder.Background = light ? Brushes.White : Brushes.Black;
 
         // 圆角边上压一道极淡的描边：亮底上白面板才不会糊进亮背景里
         PanelBorder.BorderBrush = new SolidColorBrush(light

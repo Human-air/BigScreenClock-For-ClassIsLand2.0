@@ -46,6 +46,15 @@ public static class ClockThemeApplier
             : null;
     }
 
+    // 自动档的时钟用反衬色，覆盖层（课表、关于）则直接跟随壁纸明暗。
+    internal static bool OverlayIsLight(PluginSettings? settings, bool hasWallpaper, bool fallback)
+    {
+        if (hasWallpaper && settings is { BackgroundEnabled: true, BackgroundThemeMode: (int)BackgroundThemeMode.Auto }
+            && BackgroundIsDark(settings) is { } dark)
+            return !dark;
+        return fallback;
+    }
+
     /// <summary>按设置解析出生效调色板（大屏与设置页预览共用这一条路径）。</summary>
     public static ClockThemePalette ResolvePalette(PluginSettings settings, bool ciIsDark)
     {

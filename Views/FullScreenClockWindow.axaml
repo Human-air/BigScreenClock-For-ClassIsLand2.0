@@ -7,9 +7,13 @@
         SystemDecorations="None"
         ShowInTaskbar="True"
         CanResize="False"
-        Background="{Binding BackgroundColor}">
+        TransparencyLevelHint="None"
+        Background="Black">
 
     <!-- 内容全在 ClockSurface 里：设置页的预览放的是同一个控件，只把 IsPreview 打开。
          窗口这边只管窗口自己的事（全屏、躲鼠标、Esc/F11 退出）。 -->
-    <views:ClockSurface x:Name="Surface"/>
+    <!-- 全屏窗口始终有不透明底色，半屏空白区域仍使用当前主题。 -->
+    <Grid Background="{Binding BackgroundColor}">
+        <views:ClockSurface x:Name="Surface"/>
+    </Grid>
 </Window>

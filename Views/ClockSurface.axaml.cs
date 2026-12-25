@@ -52,14 +52,16 @@ public partial class ClockSurface : UserControl
         InitializeComponent();
         Backdrop.GlassFallbackApplied += OnGlassFallbackApplied;
         Timetable.Dismiss += () => CloseTimetable();
-        Timetable.SwitchSide += () => ShowTimetable(!_timetableRight);
         Timetable.SelectDate += date =>
         {
             _selectedDate = date;
             UpdateSelectedSchedule(force: true);
         };
 
-        RulesPopup.PlacementTarget = CounterAreaBorder; // 规则浮层锚定在计数区域上方
+        RulesPopup.PlacementTarget = CounterAreaBorder;
+        // 仅向旧的公开属性报告实际状态，不用它控制其他视图的弹窗。
+        RulesPopup.Opened += (_, _) => { if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = true; };
+        RulesPopup.Closed += (_, _) => { if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = false; };
 
         // 半屏模式下点黑着的那一边三下 → 回到全屏（黑板挡住时看不见，但平时可以这样退出来）
         AddHandler(PointerPressedEvent, OnEmptyAreaPressed, RoutingStrategies.Tunnel, true);
@@ -132,9 +134,10 @@ public partial class ClockSurface : UserControl
         _frameDropTimer = null;
         ResetFrameWatch();
         DismissGlassFallbackNotice();
-        StopMarquee(AlertDetailScroll);
-        CloseQuickSettings();
+        ResetAlertDetail();
+        CloseQuickSettings(immediately: true);
         StopSurfaceMotion();
+        RulesPopup.IsOpen = false;
         HideTimetable(immediately: true);
         DismissAboutPopup();
         Backdrop.Suspend();
@@ -148,6 +151,8 @@ public partial class ClockSurface : UserControl
             ApplyDisplayRegion();
         }
         Backdrop.Resume();
+        if (!AlertDetailScroll.IsVisible && DataContext is FullScreenClockViewModel { ExpandedAlertDetail.Length: > 0 } vm)
+            ShowAlertDetail(vm.ExpandedAlertDetail);
         if (!IsPreview && TopLevel.GetTopLevel(this) is FullScreenClockWindow) StartFrameDropWatch();
         PublishGlassAppearance();
     }
@@ -413,16 +418,15 @@ public partial class ClockSurface : UserControl
             UpdateQuickSettingsOpacity();
         }
 
-        if (e.PropertyName == nameof(PluginSettings.EffectiveTimetableOnRight) && Timetable.IsOpen &&
-            sender is PluginSettings settings && settings.EffectiveTimetableOnRight != _timetableRight)
-            ShowTimetable(settings.EffectiveTimetableOnRight);
+        if (e.PropertyName == nameof(PluginSettings.ShowCiMainWindow) && !IsPreview &&
+            TopLevel.GetTopLevel(this) is FullScreenClockWindow owner)
+            owner.SyncCiMainWindow();
         if (e.PropertyName is nameof(PluginSettings.AutoShowTimetable) or nameof(PluginSettings.TimetableStart)
             or nameof(PluginSettings.TimetableEnd))
             _dismissedPeriod = null;
         if (e.PropertyName == nameof(PluginSettings.CourseInfoBetweenClockAndMeter))
         {
-            ApplyCourseInfoPosition();
-            UpdateSizeDependentLayout();
+            MoveCourse();
             return;
         }
 
@@ -487,7 +491,7 @@ public partial class ClockSurface : UserControl
                 new() { Visual = RainBlock },
                 new() { Visual = CountdownBlock },
                 new() { Visual = ReminderTextBlock },
-                new() { Visual = AlertDetailScroll },
+                _alertGlass = new() { Visual = AlertDetailScroll },
                 new() { Visual = DateBlock },
                 new() { Visual = ClockBox, InsetX = 16, InsetY = 8, Radius = 16 },
                 new() { Visual = VolumePanel, InsetX = 16, InsetY = 8, Radius = 16 },
@@ -546,13 +550,9 @@ public partial class ClockSurface : UserControl
             UpdatePreviewPlaceholders();
         }
 
-        // 详情被外部清掉（退出大屏）：把弹幕定时器和播放标记一起停掉，
-        // 否则重进大屏时上一遍弹幕还会接着播一次
         if (e.PropertyName == nameof(FullScreenClockViewModel.ExpandedAlertDetail)
-            && (DataContext as FullScreenClockViewModel)?.ExpandedAlertDetail is null)
-        {
-            StopMarquee(AlertDetailScroll);
-        }
+            && DataContext is FullScreenClockViewModel model)
+            ShowAlertDetail(model.ExpandedAlertDetail);
     }
 
     /// <summary>
@@ -571,6 +571,8 @@ public partial class ClockSurface : UserControl
         CounterSegments.IsVisible = vm?.NoisyDisplaySegments.Count > 0;
         var counterOn = Plugin.Settings?.ShowNoisyCounter ?? true;
         PreviewCounterPlaceholder.IsVisible = preview && counterOn && vm!.NoisyDisplaySegments.Count == 0;
+        CounterAreaBorder.IsVisible = counterOn && (preview || CounterSegments.IsVisible || vm?.RecordingInCounter == true);
+        if (!CounterAreaBorder.IsVisible) RulesPopup.IsOpen = false;
         PreviewCoursePlaceholder.IsVisible = preview && string.IsNullOrWhiteSpace(vm!.CourseInfoText);
         PreviewRecordingPlaceholder.IsVisible = preview && vm!.ShowDecibelMeter && !vm.IsRecordingVisible;
     }
@@ -744,7 +746,6 @@ public partial class ClockSurface : UserControl
 
         // 日期、天气、提醒面板贴可见的那一侧：左半屏靠左，右半屏靠右
         ApplyRegionAlignment(narrowed && region == 2);
-        if (Timetable.IsOpen) ApplyTimetableCoverage();
 
         // 半屏时背景填充方式被锁成「铺满整屏」，这里让背景层重新取一次参数
         ApplyBackdrop();
@@ -886,7 +887,7 @@ public partial class ClockSurface : UserControl
     /// </summary>
     private void OnEmptyAreaPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (IsPreview || Timetable.IsOpen) return;
+        if (IsPreview || Timetable.IsOpen || AboutShade.IsVisible) return;
         if (IsQuickSettingsOpen) return;   // 面板开着时点黑屏区是关面板，不算「三击退出半屏」
         if (Plugin.Settings is not { } settings) return;
         if (!settings.HalfScreenQuickToggle) return;   // 快速切换开关关掉后手势不生效
@@ -1057,7 +1058,7 @@ public partial class ClockSurface : UserControl
             CourseInfoBox.MaxHeight = courseVisible ? heightForClockAndCourse / 3 : double.PositiveInfinity;
             var courseHeight = courseVisible ? Math.Min(CourseInfoBox.Bounds.Height, CourseInfoBox.MaxHeight) : 0;
             var reservedSpace = courseVisible ? courseHeight + gap * 2 : ClockVolumeGap;
-            ClockBox.MaxHeight = courseVisible
+            ClockBox.MaxHeight = courseVisible || (HeaderGrid.Margin.Top > 0 && volumeVisible)
                 ? Math.Max(0, heightForClockAndCourse - reservedSpace)
                 : double.PositiveInfinity;
             var clockHeight = Math.Min(ClockBox.Bounds.Height, ClockBox.MaxHeight);
@@ -1091,7 +1092,9 @@ public partial class ClockSurface : UserControl
                     volumeVisible ? PercentOf(volumeMaxTop, areaHeight, volumeHeight) : 100);
             }
 
-            WriteBack(settings, areaHeight, clockTop, clockHeight, volumeTop, volumeHeight, volumeVisible);
+            // CI 临时占用的高度不能将用户原来的布局写回成另一套位置。
+            if (HeaderGrid.Margin.Top == 0)
+                WriteBack(settings, areaHeight, clockTop, clockHeight, volumeTop, volumeHeight, volumeVisible);
         }
         finally
         {
@@ -1127,6 +1130,53 @@ public partial class ClockSurface : UserControl
     {
         if (Math.Abs(block.Margin.Top - top) > 0.5)
             block.Margin = new Thickness(0, top, 0, 0);
+    }
+
+    private readonly VisualTween _alertReveal = new();
+    private GlassTarget? _alertGlass;
+    private bool _alertClosing;
+
+    // 退出时保留文字与当前位置，避免先清空文字或跳回行首再淡出。
+    private void ShowAlertDetail(string? detail)
+    {
+        var show = !string.IsNullOrEmpty(detail);
+        if (!show && !AlertDetailScroll.IsVisible) return;
+        _alertClosing = !show;
+        var start = AlertDetailScroll.IsVisible ? AlertDetailText.Opacity : 0;
+        var animate = !IsPreview && IsLoaded && Plugin.Settings?.InterfaceAnimations == true;
+        Backdrop.PrepareTransitionGlass(animate, BackdropLayer.Transition.Alert);
+        if (show)
+        {
+            AlertDetailText.Text = detail;
+            AlertDetailScroll.IsVisible = true;
+        }
+        else StopMarquee(AlertDetailScroll, keepOffset: true);
+
+        void Apply(double t)
+        {
+            var opacity = start + ((show ? 1 : 0) - start) * t;
+            AlertDetailText.Opacity = opacity;
+            if (_alertGlass != null) _alertGlass.RevealOpacity = opacity;
+            if (Backdrop.EffectiveGlassMode != GlassMode.Off) Backdrop.InvalidateVisual();
+        }
+        void Finish()
+        {
+            if (!show) ResetAlertDetail();
+            else Backdrop.PrepareTransitionGlass(false, BackdropLayer.Transition.Alert);
+        }
+        if (animate) _alertReveal.Start(AlertDetailScroll, 360, Apply, Finish);
+        else { _alertReveal.Stop(); Apply(1); Finish(); }
+    }
+
+    private void ResetAlertDetail()
+    {
+        _alertReveal.Stop();
+        Backdrop.PrepareTransitionGlass(false, BackdropLayer.Transition.Alert);
+        StopMarquee(AlertDetailScroll);
+        _alertClosing = _touchPressActive = false;
+        AlertDetailScroll.IsVisible = false;
+        AlertDetailText.Text = null;
+        if (_alertGlass != null) _alertGlass.RevealOpacity = 0;
     }
 
     /// <summary>「点击后滚完这一遍就收」已生效：这期间重复点击不生效。</summary>
@@ -1211,14 +1261,13 @@ public partial class ClockSurface : UserControl
 
         if (DataContext is not FullScreenClockViewModel vm) return;
         vm.ExpandedAlertDetail = null;
-        StopMarquee(AlertDetailScroll);
     }
 
     /// <summary>停止弹幕：停定时器、清平移、清启动标记（下次 StartMarquee 才能重新启动）。</summary>
-    private void StopMarquee(ScrollViewer sv)
+    private void StopMarquee(ScrollViewer sv, bool keepOffset = false)
     {
         if (sv.Tag is DispatcherTimer timer) timer.Stop();
-        if (sv.Content is Control content) content.RenderTransform = null;
+        if (!keepOffset && sv.Content is Control content) content.RenderTransform = null;
         sv.Tag = null;
         _marqueeStopAfterThisPass = null;
         _alertMarqueeOncePlaying = false;
@@ -1227,7 +1276,7 @@ public partial class ClockSurface : UserControl
     /// <summary>预警详情弹幕：文字超宽时自动横向滚动（从右向左），不用手动拖动滚动条。</summary>
     private void DetailScroll_SizeChanged(object? sender, SizeChangedEventArgs e)
     {
-        if (sender is ScrollViewer sv && sv.IsVisible)
+        if (!_alertClosing && sender is ScrollViewer sv && sv.IsVisible)
             StartMarquee(sv, once: false);
     }
 
@@ -1305,11 +1354,8 @@ public partial class ClockSurface : UserControl
                 // 一遍滚完（文字从右侧外进场、滚到左侧外）就收起详情，并放开重复点击的限制
                 if (elapsed >= stopAfter)
                 {
-                    timer.Stop();
-                    if (sv.Content is Control cc) cc.RenderTransform = null;
-                    sv.Tag = null;
-                    _marqueeStopAfterThisPass = null;
-                    _alertMarqueeOncePlaying = false;
+                    translate.X = -textWidth;
+                    StopMarquee(sv, keepOffset: true);
                     if (DataContext is FullScreenClockViewModel vm) vm.ExpandedAlertDetail = null;
                     return;
                 }
@@ -1352,9 +1398,12 @@ public partial class ClockSurface : UserControl
         DismissAboutPopup();
         if (TopLevel.GetTopLevel(this) is not Window owner) return;   // 预览那份不在窗口里，点了也不弹
 
-        // 用大屏已经解析好的亮暗主题，避免弹出时再读壁纸。
-        var window = new AboutPopupWindow(light: (DataContext as FullScreenClockViewModel)?.Chrome.IsLight == true);
+        var light = ClockThemeApplier.OverlayIsLight(Plugin.Settings, Backdrop.HasWallpaper,
+            (DataContext as FullScreenClockViewModel)?.Chrome.IsLight ?? ActualThemeVariant == Avalonia.Styling.ThemeVariant.Light);
+        var window = new AboutPopupWindow(light);
+        AboutShade.Opacity = 0;
         AboutShade.IsVisible = true;
+        window.RevealProgress += progress => AboutShade.Opacity = progress;
         _aboutWindow = window;
         window.Closed += (_, _) => ClearAboutMask(window);
         try
@@ -1414,6 +1463,14 @@ public partial class ClockSurface : UserControl
         return window is not null || hadMask;
     }
 
+    // 不依赖失焦。CI 置顶、触屏和打开后 500ms 内的点击也应由蒙版接住。
+    private void AboutShade_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        e.Handled = true;
+        // 第七次点按后，蒙版先吃掉余下的连点，避免关闭或穿透到日期。
+        if (_aboutWindow?.CanDismissFromOutside == true) DismissAboutPopup();
+    }
+
     private void ClearAboutMask(AboutPopupWindow window)
     {
         if (!ReferenceEquals(_aboutWindow, window)) return;
@@ -1427,6 +1484,9 @@ public partial class ClockSurface : UserControl
     // 内容不另做一套——塞一份 SettingsPage（Embedded 模式，右栏预览藏掉），
     // 设置项的读写、滑块拖动标记、位置限位全跟 CI 设置窗口里那页一模一样。
 
+    private readonly VisualTween _quickMotion = new();
+    private readonly TranslateTransform _quickSlide = new();
+    private bool _quickClosing;
     private SettingsPage? _quickSettings;
     private double _quickSettingsScrollPosition;
 
@@ -1436,7 +1496,8 @@ public partial class ClockSurface : UserControl
 
     public void ToggleQuickSettings()
     {
-        if (_quickSettings is not null) CloseQuickSettings();
+        if (_quickClosing) AnimateQuickSettings(true);
+        else if (_quickSettings is not null) CloseQuickSettings();
         else OpenQuickSettings();
     }
 
@@ -1448,9 +1509,11 @@ public partial class ClockSurface : UserControl
         _quickSettings = page;
         page.Loaded += RestoreQuickSettingsScroll;
         QuickSettingsHost.Children.Add(page);
+        QuickSettingsCard.RenderTransform = _quickSlide;
+        QuickSettingsOverlay.Opacity = 0;
         QuickSettingsOverlay.IsVisible = true;
         ApplyQuickSettingsAppearance();
-        UpdateQuickSettingsBounds();
+        AnimateQuickSettings(true);
     }
 
     private void RestoreQuickSettingsScroll(object? sender, RoutedEventArgs e)
@@ -1462,16 +1525,42 @@ public partial class ClockSurface : UserControl
     }
 
     /// <summary>关掉面板；本来就没开返回 false（Esc 用它决定要不要接着退出全屏）。</summary>
-    public bool CloseQuickSettings()
+    public bool CloseQuickSettings(bool immediately = false)
     {
-        if (_quickSettings is not { } page) return false;
+        if (_quickSettings is null) return false;
+        if (immediately)
+        {
+            _quickMotion.Stop();
+            RemoveQuickSettings();
+        }
+        else if (!_quickClosing) AnimateQuickSettings(false);
+        return true;
+    }
 
+    private void AnimateQuickSettings(bool show)
+    {
+        _quickClosing = !show;
+        QuickSettingsCard.IsHitTestVisible = show;
+        var start = QuickSettingsOverlay.Opacity;
+        var end = show ? 1d : 0d;
+        _quickMotion.Start(QuickSettingsOverlay, 360, t =>
+        {
+            var progress = start + (end - start) * t;
+            QuickSettingsOverlay.Opacity = progress;
+            _quickSlide.X = (QuickSettingsCard.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Left ? -24 : 24)
+                * (1 - progress);
+        }, show ? null : RemoveQuickSettings);
+    }
+
+    private void RemoveQuickSettings()
+    {
+        _quickClosing = false;
+        if (_quickSettings is not { } page) return;
         page.Loaded -= RestoreQuickSettingsScroll;
         if (page.IsLoaded) _quickSettingsScrollPosition = page.ScrollPosition;
         _quickSettings = null;
         QuickSettingsHost.Children.Remove(page);   // 真从树里摘掉才会走 Unloaded，把订阅摘干净
         QuickSettingsOverlay.IsVisible = false;
-        return true;
     }
 
     /// <summary>
@@ -1508,7 +1597,7 @@ public partial class ClockSurface : UserControl
 
         var headerBottom = HeaderGrid.TranslatePoint(new Point(0, HeaderGrid.Bounds.Height), this)?.Y;
         var buttonTop = ButtonBar.TranslatePoint(default, this)?.Y;
-        var margins = QuickSettingsBounds.GetMargins(headerBottom, buttonTop, Bounds.Height);
+        var margins = QuickSettingsBounds.GetMargins(headerBottom + _ciHeaderOffset, buttonTop, Bounds.Height);
         QuickSettingsCard.Margin = margins.Card;
         QuickSettingsDismissArea.Margin = margins.DismissArea;
     }
@@ -1546,16 +1635,14 @@ public partial class ClockSurface : UserControl
     /// <summary>鼠标进入计数区域：显示记录规则。预览那份不弹，否则会和设置页共享状态再弹一份。</summary>
     private void CounterArea_PointerEntered(object? sender, PointerEventArgs e)
     {
-        if (IsPreview) return;
+        // 设置页预览与大屏共用 ViewModel，弹窗只能由当前实例控制。
+        if (IsPreview || Timetable.IsOpen || !CounterAreaBorder.IsVisible) return;
         RulesPopup.IsOpen = true;
-        if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = true;
     }
 
     /// <summary>鼠标离开计数区域：隐藏记录规则</summary>
     private void CounterArea_PointerExited(object? sender, PointerEventArgs e)
     {
-        if (IsPreview) return;
         RulesPopup.IsOpen = false;
-        if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = false;
     }
 }

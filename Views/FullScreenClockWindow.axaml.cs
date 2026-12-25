@@ -1,6 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Controls.Platform;
+using Avalonia.Platform;
+using EveningSelfStudyClock.Helpers;
 using Avalonia.Threading;
 using EveningSelfStudyClock.ViewModels;
 
@@ -19,9 +22,42 @@ public partial class FullScreenClockWindow : Window
 
     internal void ObserveUiStall(TimeSpan now, double milliseconds) => Surface.ObserveUiStall(now, milliseconds);
 
-    public FullScreenClockWindow()
+    // Avalonia 11.3 的 WinUIComposition 窗口没有重定向位图，None 会回退成 Transparent。
+    // 只在创建这一个 Win32 HWND 的同步调用期间选择 ANGLE 的普通 EGL 窗口表面。
+    private static IWindowImpl CreateClockWindow()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var factory = Type.GetType("Avalonia.Win32.IWindowsSurfaceFactory, Avalonia.Win32");
+                var locator = typeof(Application).Assembly.GetType("Avalonia.AvaloniaLocator")
+                    ?? typeof(Visual).Assembly.GetType("Avalonia.AvaloniaLocator");
+                if (factory != null && locator != null &&
+                    locator.GetProperty("Current")?.GetValue(null) is { } current &&
+                    current.GetType().GetMethod("GetService", [typeof(Type)]) is { } get &&
+                    get.Invoke(current, [factory]) is { } surface &&
+                    factory.GetProperty("RequiresNoRedirectionBitmap")?.GetValue(surface) is true &&
+                    get.Invoke(current, [typeof(IPlatformGraphics)])?.GetType().Name == "D3D11AngleWin32PlatformGraphics")
+                {
+                    var bind = locator.GetMethod("BindToSelf")!.MakeGenericMethod(factory);
+                    using var scope = (IDisposable)locator.GetMethod("EnterScope")!.Invoke(null, null)!;
+                    bind.Invoke(locator.GetProperty("CurrentMutable")!.GetValue(null), [null]);
+                    return PlatformManager.CreateWindow();
+                }
+            }
+            catch (Exception ex)
+            {
+                BackgroundDiagnostics.Write("clock-surface", "using host default", ex);
+            }
+        }
+        return PlatformManager.CreateWindow();
+    }
+
+    public FullScreenClockWindow() : base(CreateClockWindow())
     {
         InitializeComponent();
+        Opened += (_, _) => BackgroundDiagnostics.Write("clock-surface", $"transparency={ActualTransparencyLevel}");
         // 鼠标每移动一次只重置同一支定时器，避免每秒创建数十个延迟任务和 CTS。
         _hideCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
         _hideCursorTimer.Tick += OnHideCursor;
@@ -35,15 +71,18 @@ public partial class FullScreenClockWindow : Window
             if (IsVisible && WindowState != WindowState.Minimized)
             {
                 Surface.ResumeVisualWork();
+                SyncCiMainWindow();
                 return;
             }
 
+            RestoreCiMainWindow();
             _hideCursorTimer.Stop();
             Surface.SuspendVisualWork();
             (DataContext as FullScreenClockViewModel)?.ResetPositionLimits();
         };
         Closed += (_, _) =>
         {
+            RestoreCiMainWindow();
             Plugin.Settings?.SetRuntimeGlassAppearance(null);
             _hideCursorTimer.Stop();
             _hideCursorTimer.Tick -= OnHideCursor;
@@ -52,22 +91,24 @@ public partial class FullScreenClockWindow : Window
         };
     }
 
-    internal void RefreshTimetable(DateTime now)
+    internal void RefreshOverlays(DateTime now)
     {
-        if (IsVisible && WindowState != WindowState.Minimized) Surface.RefreshTimetable(now);
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+        // 复用走秒刷新，覆盖跨屏、DPI 和宿主只改偏移而不触发尺寸变化的情况。
+        if (_ciContent != null) Surface.ReserveCiSpace(_ciContent);
+        Surface.RefreshTimetable(now);
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        // 快速设置开着时，Esc 先关面板，不退大屏
-        if (e.Key == Key.Escape && (Surface.CloseQuickSettings() || Surface.CloseTimetable()))
+        if (e.Key == Key.Escape && Surface.DismissAboutPopup())
         {
             e.Handled = true;
             return;
         }
 
-        // 关于窗口开着、键却落在大屏这边（窗口没拿到焦点）时，Esc 只关关于，不要连大屏一起退
-        if (e.Key == Key.Escape && Surface.DismissAboutPopup())
+        // 快速设置开着时，Esc 先关面板，不退大屏
+        if (e.Key == Key.Escape && (Surface.CloseQuickSettings() || Surface.CloseTimetable()))
         {
             e.Handled = true;
             return;

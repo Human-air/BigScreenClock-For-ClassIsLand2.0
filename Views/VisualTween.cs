@@ -26,7 +26,7 @@ internal sealed class VisualTween
         {
             if (generation != _generation) return;
             var t = Stopwatch.GetElapsedTime(start).TotalMilliseconds / milliseconds;
-            if (t >= 1 || root == null || TopLevel.GetTopLevel(owner) != root)
+            if (Plugin.Settings?.InterfaceAnimations == false || t >= 1 || root == null || TopLevel.GetTopLevel(owner) != root)
             {
                 Running = false;
                 update(1);

@@ -8,7 +8,7 @@ namespace EveningSelfStudyClock.Views;
 
 public partial class ClockSurface
 {
-    private bool _timetableRight, _openedByPeriod, _hoverPreview;
+    private bool _openedByPeriod, _hoverPreview;
     private DateTime? _selectedDate, _dismissedPeriod;
     private DaySchedule? _selectedSchedule;
     private long _nextScheduleRead;
@@ -20,7 +20,7 @@ public partial class ClockSurface
         if (e.Pointer.Type != PointerType.Mouse || !CanOpenTimetable || Timetable.IsOpen) return;
         // 预览不接管命中测试，否则浮层盖住课程时会立刻触发移出，再反复开合。
         _hoverPreview = true;
-        ShowTimetable(Plugin.Settings?.EffectiveTimetableOnRight ?? false);
+        ShowTimetable();
     }
 
     private void CourseInfo_PointerExited(object? sender, PointerEventArgs e)
@@ -39,29 +39,15 @@ public partial class ClockSurface
             Timetable.IsHitTestVisible = true;
             return;
         }
-        ShowTimetable(Plugin.Settings?.EffectiveTimetableOnRight ?? false);
+        ShowTimetable();
     }
 
-    private void ShowTimetable(bool right)
+    private void ShowTimetable()
     {
-        _timetableRight = right;
         RulesPopup.IsOpen = false;
         Timetable.IsHitTestVisible = !_hoverPreview;
-        Timetable.Show(Backdrop, right);
-        ApplyTimetableCoverage();
+        Timetable.Show(Backdrop);
         UpdateSelectedSchedule(force: true);
-    }
-
-    // 保留每个控件的实测尺寸和玻璃目标。只隐藏被课表取代的内容。
-    private void ApplyTimetableCoverage()
-    {
-        StopComponentMotion();
-        var open = Timetable.IsOpen;
-        ButtonBar.Opacity = CourseInfoBox.Opacity = open ? 0 : 1;
-        ButtonBar.IsEnabled = !open;
-        CounterStrip.Opacity = open && !_timetableRight ? 0 : 1;
-        DateBlock.Opacity = open && _timetableRight && DateBlock.HorizontalAlignment != Avalonia.Layout.HorizontalAlignment.Left ? 0 : 1;
-        Backdrop.InvalidateVisual();
     }
 
     internal bool CloseTimetable()
@@ -79,7 +65,6 @@ public partial class ClockSurface
         if (!Timetable.IsVisible) return;
         _hoverPreview = false;
         Timetable.Hide(animate: !immediately);
-        ApplyTimetableCoverage();
         _selectedDate = null;
         _selectedSchedule = null;
         _openedByPeriod = false;
@@ -110,7 +95,7 @@ public partial class ClockSurface
         {
             if (period == null || period == _dismissedPeriod || IsQuickSettingsOpen || EarthquakeAlertLayer.IsVisible) return;
             _openedByPeriod = true;
-            ShowTimetable(settings.EffectiveTimetableOnRight);
+            ShowTimetable();
             return;
         }
         UpdateSelectedSchedule(force: false);

@@ -116,6 +116,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public SettingsPage(bool embedded)
     {
         InitializeComponent();
+        IndexSettingLabels();
         Embedded = embedded;
         _settings = Plugin.Settings!;
         _earthquakePluginAvailable = CheckEarthquakePlugin();
@@ -324,6 +325,10 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             OnPropertyChanged(nameof(VolumePositionPercent));
             OnPropertyChanged(nameof(VolumePositionPercentText));
         }
+        else if (e.PropertyName is nameof(PluginSettings.InterfaceAnimations))
+            OnPropertyChanged(nameof(InterfaceAnimations));
+        else if (e.PropertyName is nameof(PluginSettings.ShowCiMainWindow))
+            OnPropertyChanged(nameof(ShowCiMainWindow));
         else if (e.PropertyName is nameof(PluginSettings.CourseInfoBetweenClockAndMeter))
         {
             OnPropertyChanged(nameof(CourseInfoBetweenClockAndMeter));
@@ -2390,6 +2395,18 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     }
 
 
+    public bool InterfaceAnimations
+    {
+        get => _settings.InterfaceAnimations;
+        set => _settings.InterfaceAnimations = value;
+    }
+
+    public bool ShowCiMainWindow
+    {
+        get => _settings.ShowCiMainWindow;
+        set => _settings.ShowCiMainWindow = value;
+    }
+
     /// <summary>是否在 CI 托盘右键菜单显示「进入大屏时钟」入口。</summary>
     public bool ShowTrayMenuEntry
     {
@@ -2721,15 +2738,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     private void JumpToSection_Click(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string name }) return;
-        var target = this.GetVisualDescendants().OfType<Control>()
-            .FirstOrDefault(c => c.Name == name);
-        if (target is null || SettingsScroll.Content is not Visual content) return;
-
-        // 目标在滚动内容里的位置（不含当前滚动偏移），让它中心对齐可视区中心
-        if (target.TranslatePoint(new Point(0, 0), content) is not { } origin) return;
-        var center = origin.Y + target.Bounds.Height / 2;
-        var offset = center - SettingsScroll.Viewport.Height / 2;
-        SettingsScroll.Offset = new Vector(0, Math.Max(0, offset));
+        if (this.FindControl<Control>(name) is { } target) JumpToSetting(target);
     }
 
     protected void OnPropertyChanged(string propertyName)

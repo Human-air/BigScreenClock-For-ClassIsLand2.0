@@ -30,9 +30,11 @@ public sealed class GlassTarget
     public double Radius { get; init; } = 12;
     internal bool CastShadow { get; init; } = true;
     internal Vector ResizeDelta;
+    internal Vector MoveDelta;
+    internal double RevealOpacity = 1;
     internal double Anchor;
 
-    internal Rect DisplayRect(Rect rect) => ResizeDelta == default ? rect : new Rect(
+    internal Rect DisplayRect(Rect rect) => ResizeDelta == default ? rect.Translate(MoveDelta) : new Rect(
         rect.X - ResizeDelta.X * Anchor, rect.Y - ResizeDelta.Y * .5,
         Math.Max(1, rect.Width + ResizeDelta.X), Math.Max(1, rect.Height + ResizeDelta.Y));
 }
@@ -96,6 +98,23 @@ public sealed class BackdropLayer : Control
     private bool _glassBusy;
     private int _contentVersion;     // 玻璃的光学参数 / 背景像素 / 明暗遮罩一变就 +1，手上那些块全作废
     private DispatcherTimer? _glassTimer;
+    internal enum Transition { Layout = 1, Alert = 2 }
+    private Transition _transitions;
+    private bool _transitionBake => _transitions != 0 && _glassMode == (int)GlassMode.Liquid;
+    private bool _blendQueued;
+
+    // 在目标布局落位的同一帧启动后台任务。普通滑块拖动仍走原有防抖。
+    internal void PrepareTransitionGlass(bool enabled, Transition part = Transition.Layout)
+    {
+        _transitions = enabled ? _transitions | part : _transitions & ~part;
+        if (_transitionBake) _glassTimer?.Stop();
+    }
+
+    private void BlendFrame(TimeSpan _)
+    {
+        _blendQueued = false;
+        if (CanWork) InvalidateVisual();
+    }
     private string _builtPath = "";  // 手上这张底图是按哪个输入烘出来的：换了输入才重烘
     private double _builtRadius = -1;
     private bool? _builtWantBlur;        // 上次烘的时候要不要模糊底图（换了要重来）
@@ -681,12 +700,28 @@ public sealed class BackdropLayer : Control
         // 每块单独选择已烘位图或临时的磨砂底，等待时保留底色和描边。
         foreach (var p in _panels)
         {
-            // 课表覆盖按钮等内容时只跳过绘制，保留原位的玻璃缓存。
-            if (p.Target.Visual.Opacity == 0) continue;
+            // 完全透明的目标保留缓存。
+            if (p.Target.Visual.Opacity == 0 || p.Target.RevealOpacity == 0) continue;
+            using var reveal = p.Target.RevealOpacity < 1 ? context.PushOpacity(p.Target.RevealOpacity) : default;
             var rect = p.Target.DisplayRect(p.Rect);
             var rr = new RoundedRect(rect, p.Radius);
             if (liquid && !p.NeedsBake && p.RasterScale > 0 && p.Bitmap is { } bitmap)
             {
+                // 慢机上折射晚于布局完成时，从已有的磨砂底过渡，不再突然换图。
+                double blend = 1;
+                if (p.BlendEnd > _glassClock.ElapsedMilliseconds && _ownerWindow is { } owner)
+                {
+                    blend = Math.Clamp(1 - (p.BlendEnd - _glassClock.ElapsedMilliseconds) / 160d, 0, 1);
+                    if (_image?.Blur is { } fallback)
+                        DrawBlurredBackdrop(context, fallback, rect, rr, size, veil);
+                    context.DrawRectangle(_glassFill, null, rr);
+                    if (!_blendQueued)
+                    {
+                        _blendQueued = true;
+                        owner.RequestAnimationFrame(BlendFrame);
+                    }
+                }
+                using (context.PushOpacity(blend))
                 using (context.PushClip(rr))
                 {
                     if (rect == p.Rect) DrawPanel(context, p, bitmap);
@@ -703,9 +738,12 @@ public sealed class BackdropLayer : Control
 
         // 所有玻璃底画完再画边缘，重叠时后面的底图不会盖住前面的描边。
         foreach (var p in _panels)
-            if (p.Target.Visual.Opacity != 0)
+            if (p.Target.Visual.Opacity != 0 && p.Target.RevealOpacity > 0)
+            {
+                using var reveal = p.Target.RevealOpacity < 1 ? context.PushOpacity(p.Target.RevealOpacity) : default;
                 context.DrawRectangle(null, _glassPen, new RoundedRect(p.Target.DisplayRect(p.Rect), p.Radius),
                     p.Target.CastShadow ? _glassShadows : default);
+            }
     }
 
     /// <summary>
@@ -785,7 +823,7 @@ public sealed class BackdropLayer : Control
             if (b.Width <= 0.5 || b.Height <= 0.5) continue;
 
             // 忽略组件自身短暂的缩放。动画帧不能变成新的烘焙坐标。
-            var p = t.ResizeDelta == default
+            var p = t.ResizeDelta == default && t.MoveDelta == default
                 ? v.TranslatePoint(default, this)
                 : v.GetVisualParent()?.TranslatePoint(b.Position, this);
             if (p is not { } origin) continue;
@@ -868,6 +906,7 @@ public sealed class BackdropLayer : Control
                     || Math.Abs(panel.BakedScale - panel.RasterScale) > 1e-9);
             if (panel.NeedsBake != needsBake) changed = true;
             panel.NeedsBake = needsBake;
+            if (needsBake && _transitionBake) panel.BlendOnPublish = true;
         }
         return changed;
     }
@@ -945,6 +984,8 @@ public sealed class BackdropLayer : Control
         _glassDirty = true;
         if (cancelInFlight) _glassCancellation?.Cancel();
         if (!CanWork || Bounds.Width < 2 || _glassMode != (int)GlassMode.Liquid) return;
+
+        if (_transitionBake && !_adjusting) return;
 
         _glassTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         if (!_glassTimer.IsEnabled)
@@ -1133,6 +1174,8 @@ public sealed class BackdropLayer : Control
                         panel.BakedRadius = job.Radius;
                         panel.BakedVersion = job.Version;
                         panel.BakedScale = job.Scale;
+                        panel.BlendEnd = panel.BlendOnPublish ? _glassClock.ElapsedMilliseconds + 160 : 0;
+                        panel.BlendOnPublish = false;
                         panel.NeedsBake = false;
                     }
                     catch (Exception ex)
@@ -1292,6 +1335,8 @@ public sealed class BackdropLayer : Control
         public int Py;
 
         public bool NeedsBake;
+        public bool BlendOnPublish;
+        public long BlendEnd;
 
         public void Dispose()
         {

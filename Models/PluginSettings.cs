@@ -474,7 +474,6 @@ public class PluginSettings : INotifyPropertyChanged
             if (_courseInfoBetweenClockAndMeter == value) return;
             _courseInfoBetweenClockAndMeter = value;
             OnPropertyChanged();
-            if (TimetableFollowsCourse) OnPropertyChanged(nameof(EffectiveTimetableOnRight));
         }
     }
 
@@ -491,37 +490,19 @@ public class PluginSettings : INotifyPropertyChanged
         }
     }
 
-    private bool _timetableFollowsCourse = true;
-    private bool _timetableOnRight = true;
     private bool _autoShowTimetable;
     private TimeSpan _timetableStart = TimeSpan.FromHours(19);
     private TimeSpan _timetableEnd = TimeSpan.FromHours(22);
 
-    public bool TimetableFollowsCourse
+    private bool _interfaceAnimations = true;
+    public bool InterfaceAnimations
     {
-        get => _timetableFollowsCourse;
+        get => _interfaceAnimations;
         set
         {
-            if (_timetableFollowsCourse == value) return;
-            _timetableFollowsCourse = value;
+            if (_interfaceAnimations == value) return;
+            _interfaceAnimations = value;
             OnPropertyChanged();
-            OnPropertyChanged(nameof(EffectiveTimetableOnRight));
-        }
-    }
-
-    [JsonIgnore]
-    public bool EffectiveTimetableOnRight =>
-        TimetableFollowsCourse ? CourseInfoBetweenClockAndMeter : TimetableOnRight;
-
-    public bool TimetableOnRight
-    {
-        get => _timetableOnRight;
-        set
-        {
-            if (_timetableOnRight == value) return;
-            _timetableOnRight = value;
-            OnPropertyChanged();
-            if (!TimetableFollowsCourse) OnPropertyChanged(nameof(EffectiveTimetableOnRight));
         }
     }
 
@@ -996,6 +977,18 @@ public class PluginSettings : INotifyPropertyChanged
             var v = Math.Clamp(value, 1, 15);
             if (Math.Abs(v - _coolingAlertThreshold) < 0.01) return;
             _coolingAlertThreshold = v;
+            OnPropertyChanged();
+        }
+    }
+
+    private bool _showCiMainWindow;
+    public bool ShowCiMainWindow
+    {
+        get => _showCiMainWindow;
+        set
+        {
+            if (_showCiMainWindow == value) return;
+            _showCiMainWindow = value;
             OnPropertyChanged();
         }
     }

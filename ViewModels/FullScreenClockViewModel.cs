@@ -10,7 +10,6 @@ using System.Threading.Tasks;
 using System.Timers;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Styling;
@@ -120,6 +119,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private string _currentClassName = "";
     private bool _isWindowVisible;
     private bool _isInBreak;
+    private bool _hasCurrentLesson;
+    private bool CanShowCounter => _settings.ShowNoisyCounter && _hasCurrentLesson &&
+        !_isInBreak && !string.IsNullOrWhiteSpace(_currentClassName);
     private DateTime _classStartTime;
     private string _courseInfoText = "";
     private DaySchedule _today = new(DateTime.MinValue, []);
@@ -141,7 +143,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private DateTime _lastNoiseNotifyNormal = DateTime.MinValue;
     private DateTime _lastNoiseNotifyNoisy = DateTime.MinValue;
     private System.Timers.Timer? _antiScreensaverTimer;
-    private string _noisyDisplaySignature = "";
+    private string? _noisyDisplaySignature;
     private bool _showCountRules;
 
     // ===== 提醒面板数据（跟随 CI 组件配置 + CI 天气缓存 + 摄像头占用） =====
@@ -779,7 +781,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
         // 计数片段：签名只记 黄/红/其它，换主题后签名不变会被判成「没变化」而不刷新，
         // 故清掉签名强制重建一次（下面会各自填回新颜色）
-        _noisyDisplaySignature = "";
+        _noisyDisplaySignature = null;
         UpdateNoisyDisplay();
         RefreshRecordingColor();
 
@@ -981,7 +983,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     /// <summary>保护倒计时和正在记录共用同一个显示位置。</summary>
     private void UpdateRecording()
     {
-        var showCounter = _settings.ShowNoisyCounter && !_isInBreak && !string.IsNullOrEmpty(_currentClassName);
+        var showCounter = CanShowCounter;
         var remaining = showCounter && _settings.SkipFirst3Min
             ? _settings.SkipFirstMinutes * 60 - (NowVirtual - _classStartTime).TotalSeconds
             : 0;
@@ -1994,7 +1996,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 _decibelService.StopMonitoring();
                 _cameraService.StopMonitoring();
                 UnsubscribeToClassEvents();
-                SetMainWindowVisible(true);
                 EndFeishuSession();   // 用户直接关窗口也要发「退出」通知
                 _window = null;
             };
@@ -2014,9 +2015,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 _window.Show();
                 _window.WindowState = WindowState.FullScreen;
             }
-            // 最小化时把 CI 主界面拉了出来（见 Minimize），回到大屏就得收回去，
-            // 否则主界面一直留在大屏时钟后面/旁边
-            SetMainWindowVisible(false);
             ResumeFromMinimizePause();   // 最小化超过设定时间被暂停的话，这里恢复运行
             RefreshAll();
             return;
@@ -2029,7 +2027,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _classStartTime = DateTime.MinValue;
         _decibelService.SetCountingBlocked(false, newPeriod: true);
         _isInBreak = false;
-        _noisyDisplaySignature = "";
+        _noisyDisplaySignature = null;
         CourseInfoText = "";
         SetCourseTime("", "");
         LoadTodaySchedule(NowVirtual.Date);
@@ -2050,7 +2048,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _window.Show();
         _openedForTargetCourse = forTargetCourse;
         IsWindowVisible = true;
-        SetMainWindowVisible(false);
         BeginFeishuSession();   // 进入大屏时钟：发「进入」通知
     }
 
@@ -2165,8 +2162,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         ResumeFromMinimizePause();   // 从任务栏点回：最小化暂停过的运行在这里恢复（没暂停则什么都不做）
         _window.Show();   // 幂等：窗口已可见时再次 Show 把后台/非活动窗口置前
         _window.WindowState = WindowState.FullScreen;
-        // 从任务栏点回也算「回到大屏」：最小化时拉出来的 CI 主界面同样要收回去
-        SetMainWindowVisible(false);
     }
 
     internal void HideForNonTargetCourse()
@@ -2197,7 +2192,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         _cameraService.StopMonitoring();
         UnsubscribeToClassEvents();
         IsWindowVisible = false;
-        SetMainWindowVisible(true);
         EndFeishuSession();   // 退出大屏时钟：发「退出」通知（附本节汇总）
     }
 
@@ -2299,7 +2293,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         if (_reminderTick % 3 == 0 && _today.Date == now.Date)
             _today = CiTimetable.Read(_serviceProvider, now);
         UpdateCourseInfo(now);
-        _window?.RefreshTimetable(now);
+        _window?.RefreshOverlays(now);
 
         // 保护倒计时与实时录制状态共用提示位，主计数列表只在内容变化时更新。
         UpdateRecording();
@@ -2395,8 +2389,10 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             }
         }
 
-        CourseInfoText = current is { IsClass: true, SubjectName.Length: > 0 }
-            ? $"当前课程为 {current.SubjectName}"
+        // 当前课以 CI 虚拟时间的有效课位为准。放学后可能没有课间事件，上一节课名仍保留。
+        _hasCurrentLesson = current is { IsClass: true } && !string.IsNullOrWhiteSpace(current.SubjectName);
+        CourseInfoText = _hasCurrentLesson
+            ? $"当前课程为 {current!.SubjectName}"
             : current is { IsClass: false } && nextClass is not null
                 ? $"下节课程为 {nextClass.SubjectName}"
                 : "";
@@ -2415,28 +2411,6 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             ShowCourseProgress = false;
             CourseProgress = 0;
         }
-    }
-
-    private void SetMainWindowVisible(bool visible)
-    {
-        try
-        {
-            var lifetime = Avalonia.Application.Current?.ApplicationLifetime;
-            if (lifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            {
-                foreach (var win in desktop.Windows)
-                {
-                    if (win == _window) continue;
-                    var typeName = win.GetType().FullName ?? "";
-                    if (typeName.Contains("MainWindow"))
-                    {
-                        if (visible) win.Show(); else win.Hide();
-                        break;
-                    }
-                }
-            }
-        }
-        catch { }
     }
 
     private void SubscribeToClassEvents()
@@ -2528,11 +2502,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
     private List<NoisyDisplaySegment> BuildNoisySegments()
     {
         var list = new List<NoisyDisplaySegment>();
-        if (!_settings.ShowNoisyCounter) return list;
-
-        // 课间或非上课（无当前课程）时段：隐藏计数显示
-        if (_isInBreak) return list;
-        if (string.IsNullOrEmpty(_currentClassName)) return list;
+        if (!CanShowCounter) return list;
 
         // 课程名不是「数据」而是标签，用主题正文色（白/黑）。
         // 着色只留给一般/吵闹的计数，否则一整行都是荧光黄，浅底上整行读不出来。

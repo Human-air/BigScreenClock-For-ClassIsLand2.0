@@ -8,13 +8,59 @@ namespace EveningSelfStudyClock.Views;
 public partial class ClockSurface
 {
     private readonly VisualTween _regionFade = new();
+    private readonly VisualTween _courseMove = new();
+    private bool _movingCourse;
+
+    private void MoveCourse()
+    {
+        StopCiMotion();
+        var previous = CourseInfoBox.TranslatePoint(new Point(CourseInfoBox.Bounds.Width / 2, CourseInfoBox.Bounds.Height / 2), this);
+        StopCourseMotion();
+        if (!IsPreview && IsLoaded && CourseInfoBox.IsEffectivelyVisible && previous.HasValue &&
+            !_regionFade.Running && Plugin.Settings?.InterfaceAnimations == true)
+        {
+            StopComponentMotion();
+            _movingCourse = true;
+            Backdrop.PrepareTransitionGlass(true);
+        }
+        ApplyCourseInfoPosition();
+        UpdateSizeDependentLayout();
+        if (!_movingCourse) return;
+        // 先让新容器排好版，玻璃只烘终点，文字和玻璃共用同一段位移。
+        UpdateLayout();
+        var target = Backdrop.GlassTargets.FirstOrDefault(t => t.Visual == CourseInfoBox);
+        var center = CourseInfoBox.TranslatePoint(new Point(CourseInfoBox.Bounds.Width / 2, CourseInfoBox.Bounds.Height / 2), this);
+        if (center == null || previous == null || target == null) { StopCourseMotion(); return; }
+        var delta = previous.Value - center.Value;
+        var shift = new TranslateTransform();
+        CourseInfoBox.RenderTransform = shift;
+        _courseMove.Start(CourseInfoBox, 360, progress =>
+        {
+            target.MoveDelta = delta * (1 - progress);
+            shift.X = target.MoveDelta.X;
+            shift.Y = target.MoveDelta.Y;
+            Backdrop.InvalidateVisual();
+        }, StopCourseMotion);
+    }
+
+    private void StopCourseMotion()
+    {
+        if (!_movingCourse) return;
+        _movingCourse = false;
+        _courseMove.Stop();
+        CourseInfoBox.RenderTransform = null;
+        foreach (var target in Backdrop.GlassTargets)
+            if (target.Visual == CourseInfoBox) target.MoveDelta = default;
+        Backdrop.PrepareTransitionGlass(false);
+        Backdrop.InvalidateVisual();
+    }
     private readonly Dictionary<GlassTarget, VisualTween> _resizing = new();
 
     // 旧布局完全淡出后再一次性提交新宽度、裁切与对齐。反复切换时只读最后一次选择。
     private void ChangeDisplayRegion()
     {
         if (Plugin.Settings is not { } settings) return;
-        if (IsPreview || !IsLoaded || settings.AdjustingLayout || _appliedRegion == null ||
+        if (!settings.InterfaceAnimations || IsPreview || !IsLoaded || settings.AdjustingLayout || _appliedRegion == null ||
             _appliedRegion == settings.DisplayRegion && !_regionFade.Running)
         {
             StopSurfaceMotion();
@@ -22,13 +68,15 @@ public partial class ClockSurface
             return;
         }
 
+        StopCiMotion();
+        StopCourseMotion();
         StopComponentMotion();
         double start = Shell.Opacity;
         // 两段共用时钟。丢帧时直接追到当前进度，不从迟到的那一帧重新计时。
         bool switched = false;
         _regionFade.Start(Shell, 510, t =>
         {
-            const double split = .4;
+            const double split = .22;
             if (t < split)
             {
                 Shell.Opacity = start * (1 - t / split);
@@ -38,14 +86,18 @@ public partial class ClockSurface
             {
                 switched = true;
                 Shell.Opacity = 0;
+                Backdrop.PrepareTransitionGlass(true);
                 ApplyDisplayRegion();
             }
             Shell.Opacity = (t - split) / (1 - split);
-        });
+        }, () => Backdrop.PrepareTransitionGlass(false));
     }
 
     private void StopSurfaceMotion()
     {
+        StopCiMotion();
+        StopCourseMotion();
+        Backdrop.PrepareTransitionGlass(false);
         _regionFade.Stop();
         Shell.Opacity = 1;
         StopComponentMotion();
@@ -67,7 +119,7 @@ public partial class ClockSurface
 
     private void AnimateComponent(GlassTarget target, Control control, SizeChangedEventArgs e)
     {
-        if (IsPreview || !IsLoaded || _regionFade.Running || !control.IsEffectivelyVisible ||
+        if (Plugin.Settings?.InterfaceAnimations == false || _movingCi || _movingCourse || IsPreview || !IsLoaded || _regionFade.Running || !control.IsEffectivelyVisible ||
             control.Opacity == 0 || Plugin.Settings?.AdjustingLayout == true) return;
         var old = e.PreviousSize;
         var size = e.NewSize;
