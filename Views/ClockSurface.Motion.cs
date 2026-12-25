@@ -7,6 +7,9 @@ namespace EveningSelfStudyClock.Views;
 
 public partial class ClockSurface
 {
+    internal void PrepareWindowGlass(bool enabled)
+        => Backdrop.PrepareTransitionGlass(enabled, BackdropLayer.Transition.Window);
+
     private readonly VisualTween _regionFade = new();
     private readonly VisualTween _courseMove = new();
     private bool _movingCourse;

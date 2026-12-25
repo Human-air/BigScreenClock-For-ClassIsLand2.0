@@ -98,7 +98,8 @@ public sealed class BackdropLayer : Control
     private bool _glassBusy;
     private int _contentVersion;     // 玻璃的光学参数 / 背景像素 / 明暗遮罩一变就 +1，手上那些块全作废
     private DispatcherTimer? _glassTimer;
-    internal enum Transition { Layout = 1, Alert = 2 }
+    [Flags]
+    internal enum Transition { Layout = 1, Alert = 2, Window = 4 }
     private Transition _transitions;
     private bool _transitionBake => _transitions != 0 && _glassMode == (int)GlassMode.Liquid;
     private bool _blendQueued;
@@ -107,7 +108,12 @@ public sealed class BackdropLayer : Control
     internal void PrepareTransitionGlass(bool enabled, Transition part = Transition.Layout)
     {
         _transitions = enabled ? _transitions | part : _transitions & ~part;
-        if (_transitionBake) _glassTimer?.Stop();
+        if (enabled && _transitionBake)
+        {
+            _glassTimer?.Stop();
+            // 已有底图和版面时，下一帧就能提交尚未完成的折射任务。
+            if (_glassDirty && CanWork) InvalidateVisual();
+        }
     }
 
     private void BlendFrame(TimeSpan _)

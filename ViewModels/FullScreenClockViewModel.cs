@@ -2008,6 +2008,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
         if (_window.IsVisible)
         {
+            // 淡出尚未完成时重新打开，沿当前透明度返回，保留同一节课与推送会话。
+            _window.ResumeIfExiting();
             // 已最小化时再触发 Show（设置页按钮/托盘菜单）→ 先拉回全屏再刷新
             if (_window.WindowState == WindowState.Minimized)
             {
@@ -2065,7 +2067,14 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         }
 
         if (_window == null || !IsWindowVisible || _window.WindowState == WindowState.Minimized) return;
-        _window.WindowState = WindowState.Minimized;
+        _window.FadeToTaskbar(FinishMinimize);
+    }
+
+    private void FinishMinimize()
+    {
+        // 最小化保留本节计数和推送会话，暂停计时从实际收起的时刻开始。
+        if (_window == null || !IsWindowVisible || !_window.IsVisible) return;
+        if (_window.WindowState != WindowState.Minimized) _window.WindowState = WindowState.Minimized;
         ShowCiMainWindow();
         ScheduleMinimizePause();
     }
@@ -2173,16 +2182,19 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
     public void Hide()
     {
-        // UI 线程上直接执行：点「退出」后窗口立刻消失。
-        // 以前整个流程都塞进 Post 队列，UI 正忙的那一秒（每秒刷新、玻璃重烘）点一下要等队列消化，
-        // 用户以为没点上、再点几次——就是「退出按钮要点多次」的观感来源。
-        // 非 UI 线程（自动触发服务）仍走 Post，窗口操作必须在 UI 线程做。
+        // 手动和自动退出共用窗口过渡，结束后再释放玻璃和会话资源。
         if (!Dispatcher.UIThread.CheckAccess())
         {
             Dispatcher.UIThread.Post(Hide);
             return;
         }
 
+        if (_window == null) return;
+        _window.FadeOut(FinishHide);
+    }
+
+    private void FinishHide()
+    {
         CancelMinimizePause();
         _pausedForMinimize = false;
         _window?.Hide();

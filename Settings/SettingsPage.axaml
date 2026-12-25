@@ -464,7 +464,7 @@
                                    VerticalAlignment="Center"/>
                     </StackPanel>
                     <CheckBox IsChecked="{Binding InterfaceAnimations, Mode=TwoWay}" FontSize="14" Content="界面动画"/>
-                    <TextBlock Text="控制半屏切换、课程位置、课表、关于窗口和快速设置的过渡动画。关闭后直接切换，翻页时钟不受影响。"
+                    <TextBlock Text="控制大屏开启、最小化、恢复与退出、顶部弹幕、主界面让位、半屏切换、课程位置、课表、关于窗口和快速设置的动画。关闭后直接切换，翻页时钟不受影响。"
                                FontSize="11" TextWrapping="Wrap" Margin="20,0,0,0"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                     <CheckBox IsChecked="{Binding PauseWhenMinimized}" FontSize="14">
