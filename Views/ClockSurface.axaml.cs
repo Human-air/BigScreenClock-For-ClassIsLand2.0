@@ -306,13 +306,7 @@ public partial class ClockSurface : UserControl
     {
         if (TopLevel.GetTopLevel(this) is not FullScreenClockWindow) return;
 
-        var cause = reason switch
-        {
-            GlassFallbackReason.RenderingFailed => "玻璃渲染多次失败",
-            GlassFallbackReason.SlowRendering => "玻璃渲染持续缓慢",
-            GlassFallbackReason.FrameDrop => "翻页动画掉帧",
-            _ => "界面反复卡顿",
-        };
+        var cause = reason.Description();
         PublishGlassAppearance();
         GlassFallbackNoticeText.Text = previous == current
             ? $"{cause}，{GlassModeNames.Name(current)}已降低清晰度。"
@@ -376,6 +370,7 @@ public partial class ClockSurface : UserControl
     }
 
     internal GlassMode EffectiveGlassMode => Backdrop.EffectiveGlassMode;
+    internal BackdropSnapshot ReadDiagnostics() => Backdrop.ReadDiagnostics();
     internal (int Batches, int Panels) GlassBakeTotals => Backdrop.GlassBakeTotals;
 
     internal void ObserveUiStall(TimeSpan now, double milliseconds) => Backdrop.ObserveUiStall(now, milliseconds);

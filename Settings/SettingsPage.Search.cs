@@ -37,6 +37,7 @@ public partial class SettingsPage
                 if (target == null) continue;
                 var aliases = title switch
                 {
+                    "诊断中心" => "内存 卡顿 性能 降级 日志 诊断报告 导出显示诊断 运行状态",
                     "玻璃效果" => "液态玻璃 磨砂 半透明",
                     "界面动画" => "过渡 动效 快速设置 弹窗 关于",
                     "系统默认麦克风" => "话筒 音频 输入设备",

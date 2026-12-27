@@ -50,6 +50,13 @@
     </UserControl.Styles>
 
     <UserControl.Resources>
+        <DataTemplate x:Key="DiagnosticRow">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,4">
+                <TextBlock Text="{Binding Label}" MinWidth="90" FontSize="13" Opacity="0.75"/>
+                <TextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" FontSize="13"
+                           HorizontalAlignment="Right" TextAlignment="Right"/>
+            </Grid>
+        </DataTemplate>
         <!-- 一版更新说明的正文：heading / bullet / text 三种块共用这一份模板 -->
         <DataTemplate x:Key="NoteBlocks">
             <ItemsControl ItemsSource="{Binding}">
@@ -94,6 +101,56 @@
             <StackPanel Spacing="12" Margin="0,8,0,8">
                 <StackPanel x:Name="Categories" Spacing="6"/>
                 <StackPanel x:Name="DetailSections" Spacing="12" IsVisible="False">
+
+                <StackPanel x:Name="SectionDiagnostics" Spacing="10">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="诊断中心" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" x:Name="RefreshReport" Content="刷新" Click="RefreshReport_Click"/>
+                            </Grid>
+                            <TextBlock x:Name="DiagnosticsTime" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                            <WrapPanel IsEnabled="{Binding IsAppearanceEditable}">
+                                <Button Content="复制摘要" Click="CopyReport_Click" Margin="0,0,6,4"/>
+                                <Button Content="导出诊断包" Click="ExportDiagnostics_Click" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <TextBlock Text="诊断包包含运行摘要和近期插件日志，仅保存到本地。请在反馈问题前检查内容。"
+                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                            <TextBlock IsVisible="{Binding IsAppearanceLocked}" Text="复制或导出前，请先解锁外观与布局。"
+                                       TextWrapping="Wrap" FontSize="12"/>
+                            <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="运行状态" FontSize="15" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="DiagnosticsRuntime" ItemTemplate="{StaticResource DiagnosticRow}"/>
+                            <TextBlock Text="内存为整个 ClassIsland 进程的采样值。停顿统计仅记录大屏显示期间一至三十秒的界面响应间隔。"
+                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="背景与显示" FontSize="15" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="DiagnosticsDisplay" ItemTemplate="{StaticResource DiagnosticRow}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="设备与数据" FontSize="15" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="DiagnosticsDevices" ItemTemplate="{StaticResource DiagnosticRow}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
 
                 <!-- 功能开关 -->
                 <Grid x:Name="SectionShowSwitches">
@@ -1095,11 +1152,7 @@
                             </Grid>
                                                 </StackPanel>
                     </Border>
-                    <StackPanel Spacing="4">
-                        <Button Content="导出显示诊断" Click="ExportDiagnostics_Click" HorizontalAlignment="Left"/>
-                        <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                    </StackPanel>
+                    <Button Content="打开诊断中心" Click="OpenDiagnostics" HorizontalAlignment="Left"/>
                     <CheckBox IsChecked="{Binding FlipClockEnabled}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI Clock}" FontSize="13"/>

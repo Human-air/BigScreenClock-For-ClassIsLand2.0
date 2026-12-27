@@ -210,6 +210,7 @@ public sealed class BackdropLayer : Control
         if (_requestedGlassMode != glassMode || _autoGlassFallback != autoGlassFallback
             || resetAdaptiveQuality || _imagePath != imagePath)
         {
+            _lastGlassAdjustment = null;
             _quality.Reset((GlassMode)glassMode);
             _requestedGlassMode = glassMode;
             _autoGlassFallback = autoGlassFallback;
@@ -311,6 +312,13 @@ public sealed class BackdropLayer : Control
     public bool HasBlurredBackdrop => _image?.Blur is not null;
 
     internal event Action<GlassMode, GlassMode, GlassFallbackReason>? GlassFallbackApplied;
+
+    private string? _lastGlassAdjustment;
+
+    internal BackdropSnapshot ReadDiagnostics() => new(
+        _image is { IsEmpty: false } && _builtPath == _imagePath, _busy || _needsRebuild,
+        EffectiveGlassMode, _quality.Reduced, _image?.OpticalBytes ?? 0,
+        _glassBatchesStarted, _glassPanelsStarted, _lastGlassAdjustment);
 
     internal bool ReducedGlassResolution => _quality.Reduced;
     internal (int Batches, int Panels) GlassBakeTotals => (_glassBatchesStarted, _glassPanelsStarted);
@@ -1229,6 +1237,8 @@ public sealed class BackdropLayer : Control
             _contentVersion++;
             MarkGlassDirty();
         }
+        _lastGlassAdjustment = $"{DateTime.Now:HH:mm:ss} " + (previous == EffectiveGlassMode
+            ? "已恢复清晰度" : $"恢复至{GlassModeNames.Name(EffectiveGlassMode)}");
         BackgroundDiagnostics.Write("glass-recovery", $"from={previous} to={EffectiveGlassMode} reduced={_quality.Reduced}");
         return true;
     }
@@ -1257,6 +1267,8 @@ public sealed class BackdropLayer : Control
         var previous = (GlassMode)_glassMode;
         _quality.Lower();
         _glassMode = (int)_quality.Mode;
+        var action = previous == EffectiveGlassMode ? "降低清晰度" : $"降为{GlassModeNames.Name(EffectiveGlassMode)}";
+        _lastGlassAdjustment = $"{DateTime.Now:HH:mm:ss} {reason.Description()}，{action}";
         _glassTimer?.Stop();
         _glassCancellation?.Cancel();
         _contentVersion++;

@@ -112,6 +112,7 @@ public partial class FullScreenClockWindow : Window
 
     internal void SetTimetable(bool show) => Surface.SetTimetable(show);
     internal Models.GlassMode EffectiveGlassMode => Surface.EffectiveGlassMode;
+    internal BackdropSnapshot ReadDiagnostics() => Surface.ReadDiagnostics();
     internal (int Batches, int Panels) GlassBakeTotals => Surface.GlassBakeTotals;
 
     internal void ObserveUiStall(TimeSpan now, double milliseconds) => Surface.ObserveUiStall(now, milliseconds);

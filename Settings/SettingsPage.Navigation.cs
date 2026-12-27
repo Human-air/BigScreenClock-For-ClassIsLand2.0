@@ -22,6 +22,7 @@ public partial class SettingsPage
         AddGroup("场景与运行", "午休、晚自习、触发课程和运行设置", SectionScenes, SectionTriggerCourse, SectionRun);
         AddGroup("飞书推送", "提醒、课堂汇总和机器人设置", SectionFeishu);
         AddGroup("保护与迁移", "访问密码、设置导入与导出", SectionProtection, SectionMigration);
+        AddGroup(DiagnosticsCategory, "运行状态、内存、背景和设备，导出诊断日志", SectionDiagnostics);
         if (!Embedded) RootGrid.SizeChanged += (_, _) => AdaptColumns();
     }
 
@@ -62,6 +63,7 @@ public partial class SettingsPage
         foreach (var (key, sections) in _groups)
             foreach (var section in sections) section.IsVisible = key == name;
         if (!IsLoaded) return;
+        if (name == DiagnosticsCategory) RefreshDiagnostics();
         Dispatcher.UIThread.Post(() =>
         {
             if (Category == name && IsLoaded) ScrollPosition = _positions.GetValueOrDefault(name ?? "");

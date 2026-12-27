@@ -145,6 +145,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             HookPositionLimits();
             HookLayoutSliders();
             SubscribeSharedEvents();
+            if (Category == DiagnosticsCategory) RefreshDiagnostics();
             if (ShowCameraReminder && CameraDevices.Count == 0) _ = LoadCameraDevicesAsync();
             if (!Embedded)
             {
@@ -853,7 +854,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private async void ExportDiagnostics_Click(object? sender, RoutedEventArgs e)
     {
-        if (_exportingDiagnostics || sender is not Button button || TopLevel.GetTopLevel(this) is not { } top) return;
+        if (IsAppearanceLocked || _exportingDiagnostics || sender is not Button button || TopLevel.GetTopLevel(this) is not { } top) return;
 
         _exportingDiagnostics = true;
         button.IsEnabled = false;
@@ -871,35 +872,10 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             if (file is null) return;
             using (file)
             {
-                var version = PluginVersion.Current;
-                var configured = (GlassMode)_settings.GlassMode;
-                var automatic = _settings.AutoGlassFallback;
-                var recovery = _settings.AutoGlassRecovery;
-                var reduced = IsGlassResolutionReduced;
-                var enabled = _settings.BackgroundEnabled;
-                var region = _settings.DisplayRegion;
-                var width = region == 0 ? 100 : _settings.VisibleWidthPercent;
-                var path = enabled ? BackgroundImageStore.ResolvePath(_settings.BackgroundImageFile) : null;
-                var effective = Plugin.ServiceProvider?.GetService<FullScreenClockViewModel>()?.ActiveGlassMode;
-                var bytes = await Task.Run(() =>
-                {
-                    var size = path is null ? null : ImageHeader.ReadSize(path);
-                    var summary = $"""
-                        大屏时钟诊断
-                        导出时间 = {DateTimeOffset.Now:O}
-                        插件版本 = {version}
-                        自定义背景启用 = {enabled}
-                        原图像素 = {size?.ToString() ?? "未知或未设置"}
-                        设置玻璃模式 = {configured}
-                        当前玻璃模式 = {effective?.ToString() ?? "大屏未显示"}
-                        自动降级启用 = {automatic}
-                        自动恢复启用 = {recovery}
-                        液态玻璃降低清晰度 = {reduced}
-                        显示区域 = {region}（0 全屏，1 左半屏，2 右半屏）
-                        可见宽度 = {width}%
-                        """;
-                    return BackgroundDiagnostics.CreateArchive(summary);
-                });
+                if (IsAppearanceLocked) return;
+                var report = await ReadReportAsync();
+                var bytes = await Task.Run(() => BackgroundDiagnostics.CreateArchive(report.Summary()));
+                if (IsAppearanceLocked) return;
                 await using var output = await file.OpenWriteAsync();
                 if (output.CanSeek) output.SetLength(0);
                 await output.WriteAsync(bytes);

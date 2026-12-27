@@ -53,6 +53,7 @@ public sealed class CameraActivityService : IDisposable
 
     /// <summary>摄像头检测是否可用（MF 平台起得来、监视器建得出来）。</summary>
     public bool IsSupported { get; private set; }
+    internal bool IsMonitoring => _started;
 
     /// <summary>不可用时的原因（设置页提示用），可用时为空。</summary>
     public string? LastError { get; private set; }

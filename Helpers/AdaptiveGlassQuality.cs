@@ -4,6 +4,17 @@ namespace EveningSelfStudyClock.Helpers;
 
 internal enum GlassFallbackReason { SlowRendering, RenderingFailed, UiStall, FrameDrop }
 
+internal static class GlassFallbackMessages
+{
+    internal static string Description(this GlassFallbackReason reason) => reason switch
+    {
+        GlassFallbackReason.RenderingFailed => "玻璃渲染多次失败",
+        GlassFallbackReason.SlowRendering => "玻璃渲染持续缓慢",
+        GlassFallbackReason.FrameDrop => "翻页动画掉帧",
+        _ => "界面反复卡顿",
+    };
+}
+
 /// <summary>先降低折射分辨率，再根据当前档位的新压力逐级降档。</summary>
 internal sealed class AdaptiveGlassQuality
 {

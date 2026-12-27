@@ -152,6 +152,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private readonly List<AlertInfo> _weatherAlerts = new();
     private int _reminderTick;
     private DateTime _lastWeatherRead = DateTime.MinValue;
+    private DateTime _lastWeatherSuccess = DateTime.MinValue;
 
     public FullScreenClockViewModel(
         PluginSettings settings,
@@ -1665,6 +1666,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             }
 
             _weatherCode = string.IsNullOrEmpty(code) ? null : code;
+            if (_weatherCode != null) _lastWeatherSuccess = now;
             OnPropertyChanged(nameof(RainColorBrush));
             RainReminderTitle = data.Rain ?? "";
             NotifyReminderChanged();
@@ -2245,8 +2247,35 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         EndFeishuSession();   // 退出大屏时钟：发「退出」通知（附本节汇总）
     }
 
-    internal GlassMode? ActiveGlassMode => _window is { IsVisible: true, WindowState: not WindowState.Minimized }
-        ? _window.EffectiveGlassMode : null;
+    private int _stallCount;
+    private double _longestStallMs;
+
+    internal BackdropSnapshot? ReadDiagnostics(ClockDiagnostics report)
+    {
+        var minimized = _pausedForMinimize || _window?.WindowState == WindowState.Minimized;
+        var visible = IsWindowVisible && !minimized && _window is { IsVisible: true };
+        report.Runtime.Add(new("大屏状态", minimized ? "已最小化" : visible ? "显示中" : "未显示"));
+        report.Runtime.Add(new("界面停顿", _stallCount == 0 ? "本次运行未记录到停顿" :
+            $"本次运行 {_stallCount} 次，最长 {_longestStallMs / 1000:F1} 秒"));
+        if (visible)
+        {
+            var size = PixelSize.FromSize(_window!.ClientSize, _window.RenderScaling);
+            report.Display.Add(new("窗口像素", $"{size.Width} × {size.Height} · 缩放 {_window.RenderScaling:P0}"));
+        }
+        // 不读取输入设备名称、课程名、摄像头路径或异常原文。
+        report.Devices.Add(new("麦克风", !_decibelService.IsMonitoring ? (visible ? "未采集到音量" : "未采集") :
+            string.IsNullOrEmpty(_decibelService.FallbackInput) ? "正在采集 · 默认设备" : "正在采集 · 备用设备"));
+        report.Devices.Add(new("摄像头检测", !_settings.ShowCameraReminder ? "未开启" :
+            _cameraService.IsMonitoring ? $"监测中 · 占用 {_cameraService.Occupancy.Count} 台" :
+            visible && _cameraService.LastError != null ? "启动失败，请查看诊断日志" : "未运行"));
+        report.Devices.Add(new("今日课表", _today.Date != NowVirtual.Date ? "尚未读取" :
+            _today.Message ?? $"已读取 {_today.Slots.Count(slot => slot.IsClass && !string.IsNullOrWhiteSpace(slot.SubjectName))} 节课"));
+        report.Devices.Add(new("天气数据", _readingWeather ? "读取中" : _lastWeatherRead == DateTime.MinValue ? "尚未读取" :
+            _lastWeatherSuccess == DateTime.MinValue ? "暂无天气数据" :
+            _lastWeatherSuccess == _lastWeatherRead ? $"已读取 · {_lastWeatherSuccess:MM-dd HH:mm}" :
+            $"最近读取失败，上次成功 {_lastWeatherSuccess:MM-dd HH:mm}"));
+        return visible ? _window!.ReadDiagnostics() : null;
+    }
 
     private void StartUpdateTimer()
     {
@@ -2268,7 +2297,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
             if (gap.TotalMilliseconds >= AdaptiveGlassQuality.StallMilliseconds)
             {
                 BackgroundDiagnostics.Write("ui-stall", $"gapMs={gap.TotalMilliseconds:F0} mode={window.EffectiveGlassMode}");
-                if (gap <= TimeSpan.FromSeconds(30)) window.ObserveUiStall(now, gap.TotalMilliseconds);
+                if (gap <= TimeSpan.FromSeconds(30))
+                {
+                    _stallCount++;
+                    _longestStallMs = Math.Max(_longestStallMs, gap.TotalMilliseconds);
+                    window.ObserveUiStall(now, gap.TotalMilliseconds);
+                }
             }
             if (now - lastSample < TimeSpan.FromSeconds(30)) return;
             lastSample = now;
