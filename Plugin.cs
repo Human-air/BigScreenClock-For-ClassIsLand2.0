@@ -112,6 +112,13 @@ public class Plugin : PluginBase
 
         services.AddAction<EveningSelfStudyClock.Automation.ShowClockAction>();
         services.AddAction<EveningSelfStudyClock.Automation.HideClockAction>();
+        services.AddAction<Automation.MinimizeClockAction>();
+        services.AddAction<Automation.OpenTimetableAction>();
+        services.AddAction<Automation.CloseTimetableAction>();
+        services.AddTrigger<Automation.ClockOpenedTrigger>();
+        services.AddTrigger<Automation.ClockClosedTrigger>();
+        services.AddTrigger<Automation.NormalRecordedTrigger>();
+        services.AddTrigger<Automation.NoisyRecordedTrigger>();
 
         services.AddSettingsPage<EveningSelfStudyClock.Settings.SettingsPage>();
     }

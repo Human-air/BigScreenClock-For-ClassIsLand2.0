@@ -29,7 +29,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace EveningSelfStudyClock.ViewModels;
 
-public class FullScreenClockViewModel : INotifyPropertyChanged
+public partial class FullScreenClockViewModel : INotifyPropertyChanged
 {
     private readonly PluginSettings _settings;
     private readonly DecibelMeterService _decibelService;
@@ -176,6 +176,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
         _decibelService.PropertyChanged += OnDecibelPropertyChanged;
         _decibelService.NoiseEventRaised += OnNoiseEventRaised;
+        _decibelService.LevelSample += RecordLevel;
+        _decibelService.InputInterrupted += () => _lesson?.Interrupt();
         _settings.PropertyChanged += OnSettingsPropertyChanged;
         _useFlipClock = _settings.FlipClockEnabled;
 
@@ -352,7 +354,9 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             if (decision == CountDecision.CountNoisy) _sessionNoisy++;
             else if (decision == CountDecision.CountNormal) _sessionNormal++;
 
+            ActiveLesson(NowVirtual)?.Count(e.Level);
             TrySendNoiseNotification(e.Level, e.PeakRms);
+            Emit(e.Level == NoiseLevel.Noisy ? ClockSignal.Noisy : ClockSignal.Normal);
         });
     }
 
@@ -655,7 +659,10 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         get => _isWindowVisible;
         private set
         {
+            if (_isWindowVisible == value) return;
             _isWindowVisible = value;
+            if (!value) FinishLesson(partial: true);
+            Emit(value ? ClockSignal.Opened : ClockSignal.Closed);
             if (!value) _openedForTargetCourse = false;
             OnPropertyChanged();
         }
@@ -1501,8 +1508,8 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
 
     private string? _weatherCode;
-    private double? _todayMin;
-    private double? _tomorrowMin;
+    private (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin) _daily;
+    private DateTime _forecastDate;
     private string? _solarTermName;
 
 
@@ -1599,8 +1606,29 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
             });
             var code = data.Code;
             var temp = data.Temperature;
-            _todayMin = data.Daily.TodayMin;
-            _tomorrowMin = data.Daily.TomorrowMin;
+            // CI 在内存里更新预报后未必立即写盘。只读日预报，旧版 CI 没有该属性时保留文件结果。
+            try
+            {
+                if (GetCiSettingsObject() is { } settings &&
+                    GetCiSetting<object?>(settings, "LastWeatherInfo", null) is ClassIsland.Core.Models.Weather.WeatherInfo live
+                    && live.UpdateTimeUnix > data.Updated && live.ForecastDaily != null)
+                {
+                    var updated = DateTimeOffset.FromUnixTimeMilliseconds(live.UpdateTimeUnix);
+                    var reference = DateTimeOffset.Now;
+                    if (reference >= updated && reference - updated <= TimeSpan.FromHours(36))
+                    {
+                        var daily = CiWeatherReader.ParseDaily(JsonSerializer.SerializeToElement(live.ForecastDaily), updated, reference);
+                        if (daily.TomorrowMax != null || daily.TomorrowMin != null) data.Daily = daily;
+                    }
+                }
+            }
+            catch (Exception ex) { BackgroundDiagnostics.Write("daily-forecast", ex.GetType().Name); }
+            if (now.Date != DateTime.Today) return;
+            if (!data.Retry || data.Daily != default)
+            {
+                _daily = data.Daily;
+                _forecastDate = now.Date;
+            }
             _weatherAlerts.Clear();
             _weatherAlerts.AddRange(data.Alerts);
             UpdateAlertItems();
@@ -1858,17 +1886,14 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
         };
     }
 
-    /// <summary>明天最低温比今天低够阈值时的降温提醒。</summary>
     private IEnumerable<AlertInfo> BuildCoolingAlert()
     {
-        if (!_settings.ShowCoolingReminder) yield break;
-        if (_todayMin is not { } today || _tomorrowMin is not { } tomorrow) yield break;
-        var drop = today - tomorrow;
-        if (drop < _settings.CoolingAlertThreshold) yield break;
+        if (!_settings.ShowCoolingReminder || _forecastDate != DateTime.Today ||
+            CiWeatherReader.Cooling(_daily, _settings.CoolingAlertThreshold) is not { } alert) yield break;
         yield return new AlertInfo
         {
-            Title = $"明日降温 {drop:0.#}℃",
-            Detail = $"明天最低 {tomorrow:0.#}℃（今天 {today:0.#}℃）",
+            Title = alert.Title,
+            Detail = alert.Detail,
             IconName = "ThermometerSnowflake",
             ColorHex = SolarTermInfo.CoolingColor(Chrome.IsLight),
         };
@@ -2289,22 +2314,25 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void RefreshAll()
     {
+        var now = NowVirtual;
         try
         {
             var lessonsService = _serviceProvider.GetRequiredService<ILessonsService>();
             CurrentCourseName = lessonsService.CurrentSubject?.Name ?? "";
             // 临时换课可能不触发 CurrentTimeStateChanged。
             if (IsWindowVisible && lessonsService.CurrentState == ClassIsland.Shared.Enums.TimeState.OnClass
-                && _currentClassName != CurrentCourseName)
+                && (_currentClassName != CurrentCourseName || _isInBreak ||
+                    (_today.Current(now) is { IsClass: true } current &&
+                     _classStartTime != now.Date + current.Start && current.SubjectName == CurrentCourseName)))
                 OnTimeStateChanged(null, EventArgs.Empty);
         }
         catch { }
 
         // 课程定位用 CI 虚拟时间（与实际打铃对齐）
-        var now = NowVirtual;
         if (_reminderTick % 3 == 0 && _today.Date == now.Date)
             _today = CiTimetable.Read(_serviceProvider, now);
         UpdateCourseInfo(now);
+        if (IsWindowVisible) ActiveLesson(now);
         _window?.RefreshOverlays(now);
 
         // 保护倒计时与实时录制状态共用提示位，主计数列表只在内容变化时更新。
@@ -2496,6 +2524,7 @@ public class FullScreenClockViewModel : INotifyPropertyChanged
                 }
                 else if (state == ClassIsland.Shared.Enums.TimeState.Breaking)
                 {
+                    FinishLesson(partial: false);
                     _counter.SetBreak(true);
                     _isInBreak = true;
                     _decibelService.SetCountingBlocked(true, newPeriod: true);

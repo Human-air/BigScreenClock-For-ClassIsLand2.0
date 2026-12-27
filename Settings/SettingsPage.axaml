@@ -63,7 +63,10 @@
             </ItemsControl>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid x:Name="RootGrid" ColumnDefinitions="*,360" Margin="12">
+    <Grid RowDefinitions="Auto,*" Margin="12">
+        <Button x:Name="PreviewToggle" IsVisible="False" HorizontalAlignment="Right"
+                Content="预览与更新说明" Click="TogglePreview" Padding="10,4"/>
+        <Grid x:Name="RootGrid" Grid.Row="1" ColumnDefinitions="*,360">
 
         <!-- ===== 左栏：设置（可滚动） =====
              每个区块是一张卡片，用的是 CI 设置页里 SettingsExpander 那套：
@@ -72,43 +75,24 @@
              卡片跟着窗口一起变宽，铺满整个设置区域（本页标了 [FullWidthPage]，
              CI 的页面标题也就固定靠左，左距 12 与这里的 12 对齐）。 -->
         <!-- 左栏包一层圆角：卡片滚到顶部/底部时跟着圆角收边，和右侧更新说明的圆角一致 -->
-        <Border Grid.Column="0" CornerRadius="8" ClipToBounds="True" Background="Transparent">
+        <Border x:Name="OptionsPanel" Grid.Column="0" CornerRadius="8" ClipToBounds="True" Background="Transparent">
                 <Grid RowDefinitions="Auto,*">
             <StackPanel Grid.Row="0" Margin="0,6,12,6" Spacing="4">
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <Grid>
                     <TextBox x:Name="SettingQuery" Watermark="搜索设置，如课表、玻璃、麦克风" FontSize="13"
                              KeyDown="SettingQuery_KeyDown"/>
-                    <Button Grid.Column="1" Content="分类" Click="ToggleCategories" Padding="12,6"/>
+
                 </Grid>
                 <ScrollViewer x:Name="SearchList" IsVisible="False" MaxHeight="144">
                     <StackPanel x:Name="SearchHits" Spacing="2"/>
                 </ScrollViewer>
-            <WrapPanel x:Name="Categories" IsVisible="False">
-                <TextBlock Text="快捷跳转" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,4"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                <Button Content="显示开关" Tag="SectionShowSwitches" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="触发课程" Tag="SectionTriggerCourse" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="运行" Tag="SectionRun" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="音量检测" Tag="SectionVolume" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="记录参数" Tag="SectionRecordParams" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="设置迁移" Tag="SectionMigration" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="访问保护" Tag="SectionProtection" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="外观" Tag="SectionAppearance" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-                <Button Content="飞书推送" Tag="SectionFeishu" Click="JumpToSection_Click"
-                        Margin="0,0,6,4" Padding="10,4" FontSize="12" CornerRadius="6"/>
-            </WrapPanel>
+                <Button x:Name="BackToCategories" IsVisible="False" Click="ToggleCategories"
+                        HorizontalAlignment="Left" Padding="8,5"/>
             </StackPanel>
             <ScrollViewer Grid.Row="1" x:Name="SettingsScroll" Padding="0,0,12,0">
             <StackPanel Spacing="12" Margin="0,8,0,8">
-                <StackPanel Spacing="12">
+                <StackPanel x:Name="Categories" Spacing="6"/>
+                <StackPanel x:Name="DetailSections" Spacing="12" IsVisible="False">
 
                 <!-- 功能开关 -->
                 <Grid x:Name="SectionShowSwitches">
@@ -311,6 +295,9 @@
                             </StackPanel>
                         </Grid>
 
+                        <TextBlock Text="明天的最高温或最低温比今天下降达到阈值时提醒。" FontSize="12"
+                                   TextWrapping="Wrap" Opacity="0.75" IsVisible="{Binding ShowCoolingReminder}"/>
+
                         <!-- 摄像头占用：开关与箭头在左，字号调节在同行最右；展开区只列可监测设备 -->
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="16" Margin="0,4,0,0">
                             <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2">
@@ -496,12 +483,23 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Volume2}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="音量检测" FontSize="17" FontWeight="Bold"
+                        <TextBlock Text="教室音量" FontSize="17" FontWeight="Bold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
-                    <TextBlock Text="优先使用系统默认麦克风。若打开失败，大屏音量条会显示备用设备名称。" FontSize="11"
+                    <TextBlock Text="优先使用系统默认麦克风。若打开失败，大屏音量条会显示备用设备名称。" TextWrapping="Wrap" FontSize="11"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <WrapPanel>
+                        <Button x:Name="CalibrationButton" IsEnabled="{Binding IsRecordParamsEditable}" Content="环境校准" Click="Calibrate" Margin="0,0,6,4"/>
+                        <Button x:Name="CancelCalibration" Content="取消" Click="CancelCalibrationClick" IsVisible="False" Margin="0,0,6,4"/>
+                        <Button Content="课堂统计" Click="ReadStatistics" Margin="0,0,0,4"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="CalibrationMessage" FontSize="13" TextWrapping="Wrap" IsVisible="False"/>
+                    <ProgressBar x:Name="CalibrationProgress" Minimum="0" Maximum="20" Height="4" IsVisible="False"/>
+                    <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly" IsVisible="{Binding #StatisticsText.IsVisible}">
+                        <TextBlock x:Name="StatisticsText" TextWrapping="NoWrap" FontSize="13" IsVisible="False"/>
+                    </Viewbox>
+                    <TextBlock IsVisible="{Binding IsRecordParamsLocked}" Text="请先在下方解锁记录参数，再进行环境校准。" FontSize="12" TextWrapping="Wrap"/>
                     <TextBlock Text="等级阈值 (RMS)（范围 0.001~1.000）" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0"/>
                     <Grid ColumnDefinitions="Auto,*,Auto" RowSpacing="6" ColumnSpacing="8"
@@ -551,7 +549,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Calculator}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="记录参数" FontSize="17" FontWeight="Bold"
+                        <TextBlock Text="吵闹计数与记录参数" FontSize="17" FontWeight="Bold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
@@ -1242,7 +1240,7 @@
                     <CheckBox IsChecked="{Binding EnableFeishuNotify}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI Bell}" FontSize="13"/>
-                            <TextBlock Text="启用飞书推送（噪音提醒 / 进出大屏时钟）" FontSize="14" VerticalAlignment="Center"/>
+                            <TextBlock Text="启用飞书推送" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </CheckBox>
 
@@ -1265,6 +1263,9 @@
                         <CheckBox IsChecked="{Binding FeishuNotifyNormal}" IsEnabled="{Binding FeishuNotifyNoise}"
                                   Content="「一般」等级也推送（关闭则只在「吵闹」时推送）" FontSize="13" Margin="20,0,0,0"/>
                         <CheckBox IsChecked="{Binding FeishuNotifyEnterExit}" Content="推送进入 / 退出大屏时钟" FontSize="13"/>
+                        <CheckBox IsChecked="{Binding FeishuLessonSummary}" Content="推送课堂音量统计" FontSize="13"/>
+                        <TextBlock FontSize="12" Opacity="0.75" TextWrapping="Wrap"
+                                   Text="下课或提前退出时推送本次有效采样的各档时长、占比、计数和最长连续安静时间，不上传录音。"/>
                         <CheckBox IsChecked="{Binding FeishuDirectConnection}"
                                   Content="直连（不走系统代理；插件发送超时可勾选）" FontSize="13"/>
 
@@ -1348,7 +1349,7 @@
                 
                 </StackPanel>
                 <!-- 页脚致谢：无底小字，居中 -->
-                <TextBlock Text="感谢所有问题提出者与PR贡献者对「大屏时钟」插件的支持"
+                <TextBlock IsVisible="{Binding #Categories.IsVisible}" Text="感谢所有问题提出者与PR贡献者对「大屏时钟」插件的支持"
                            FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,12"
                            Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
 
@@ -1567,5 +1568,6 @@
                 </Grid>
             </Border>
         </Grid>
+    </Grid>
     </Grid>
 </UserControl>

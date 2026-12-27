@@ -50,6 +50,12 @@ public partial class ClockSurface : UserControl
     public ClockSurface()
     {
         InitializeComponent();
+        if (PluginVersion.Development)
+        {
+            DevelopmentText.Text = $"开发版 {PluginVersion.Current}  ·  不代表正式版品质";
+            DevelopmentNote.IsVisible = true;
+            MainContent.Margin = new Thickness(40, 30, 40, 32);
+        }
         Backdrop.GlassFallbackApplied += OnGlassFallbackApplied;
         Timetable.Dismiss += () => CloseTimetable();
         Timetable.SelectDate += date =>
@@ -58,6 +64,7 @@ public partial class ClockSurface : UserControl
             UpdateSelectedSchedule(force: true);
         };
 
+        TrendHost.SizeChanged += (_, _) => UpdateStatistics();
         RulesPopup.PlacementTarget = CounterAreaBorder;
         // 仅向旧的公开属性报告实际状态，不用它控制其他视图的弹窗。
         RulesPopup.Opened += (_, _) => { if (DataContext is FullScreenClockViewModel vm) vm.ShowCountRules = true; };
@@ -138,6 +145,7 @@ public partial class ClockSurface : UserControl
         CloseQuickSettings(immediately: true);
         StopSurfaceMotion();
         RulesPopup.IsOpen = false;
+        CloseStatistics();
         HideTimetable(immediately: true);
         DismissAboutPopup();
         Backdrop.Suspend();
@@ -770,7 +778,8 @@ public partial class ClockSurface : UserControl
 
         if (compact)
         {
-            MainContent.Margin = new Thickness(20, 18, 20, 12);
+            MainContent.Margin = new Thickness(20, 18, 20, PluginVersion.Development ? 28 : 12);
+            DevelopmentNote.Margin = new Thickness(20, 0, 20, 2);
 
             // 两行之间留出 24：玻璃各往外探 6，间距得比 12 大，不然上下两块玻璃会压在一起
             HeaderGrid.RowSpacing = 24;
@@ -808,7 +817,8 @@ public partial class ClockSurface : UserControl
         }
         else
         {
-            MainContent.Margin = new Thickness(40, 30, 40, 18);
+            MainContent.Margin = new Thickness(40, 30, 40, PluginVersion.Development ? 32 : 18);
+            DevelopmentNote.Margin = new Thickness(20, 0, 40, 3);
             HeaderGrid.RowSpacing = 0;
             FooterGrid.RowSpacing = 0;
             FooterGrid.ColumnDefinitions[2].Width = new GridLength(1, GridUnitType.Star);
@@ -887,7 +897,7 @@ public partial class ClockSurface : UserControl
     /// </summary>
     private void OnEmptyAreaPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (IsPreview || Timetable.IsOpen || AboutShade.IsVisible) return;
+        if (IsPreview || Timetable.IsOpen || StatisticsOverlay.IsVisible || AboutShade.IsVisible) return;
         if (IsQuickSettingsOpen) return;   // 面板开着时点黑屏区是关面板，不算「三击退出半屏」
         if (Plugin.Settings is not { } settings) return;
         if (!settings.HalfScreenQuickToggle) return;   // 快速切换开关关掉后手势不生效
@@ -940,7 +950,7 @@ public partial class ClockSurface : UserControl
             if (visual is Button or Slider or TextBox or ComboBox or CheckBox or ScrollViewer)
                 return true;
             // 右上角日期本身点了会打开「关于」，三击日期不应再触发右侧半屏
-            if (ReferenceEquals(visual, DateBlock) || ReferenceEquals(visual, CourseInfoBox)) return true;
+            if (ReferenceEquals(visual, DateBlock) || ReferenceEquals(visual, CourseInfoBox) || ReferenceEquals(visual, CounterAreaBorder)) return true;
         }
         return false;
     }
@@ -1489,6 +1499,7 @@ public partial class ClockSurface : UserControl
     private bool _quickClosing;
     private SettingsPage? _quickSettings;
     private double _quickSettingsScrollPosition;
+    private string? _quickSettingsCategory;
 
     public bool IsQuickSettingsOpen => _quickSettings is not null;
 
@@ -1506,6 +1517,7 @@ public partial class ClockSurface : UserControl
         if (_quickSettings is not null || IsPreview) return;
 
         var page = new SettingsPage(embedded: true);
+        page.Navigate(_quickSettingsCategory);
         _quickSettings = page;
         page.Loaded += RestoreQuickSettingsScroll;
         QuickSettingsHost.Children.Add(page);
@@ -1557,7 +1569,11 @@ public partial class ClockSurface : UserControl
         _quickClosing = false;
         if (_quickSettings is not { } page) return;
         page.Loaded -= RestoreQuickSettingsScroll;
-        if (page.IsLoaded) _quickSettingsScrollPosition = page.ScrollPosition;
+        if (page.IsLoaded)
+        {
+            _quickSettingsCategory = page.Category;
+            _quickSettingsScrollPosition = page.ScrollPosition;
+        }
         _quickSettings = null;
         QuickSettingsHost.Children.Remove(page);   // 真从树里摘掉才会走 Unloaded，把订阅摘干净
         QuickSettingsOverlay.IsVisible = false;
@@ -1636,7 +1652,7 @@ public partial class ClockSurface : UserControl
     private void CounterArea_PointerEntered(object? sender, PointerEventArgs e)
     {
         // 设置页预览与大屏共用 ViewModel，弹窗只能由当前实例控制。
-        if (IsPreview || Timetable.IsOpen || !CounterAreaBorder.IsVisible) return;
+        if (IsPreview || Timetable.IsOpen || StatisticsOverlay.IsVisible || !CounterAreaBorder.IsVisible) return;
         RulesPopup.IsOpen = true;
     }
 

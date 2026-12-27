@@ -9,6 +9,11 @@ public static class PluginVersion
     /// <summary>读不到时是空串（调用方自己决定怎么显示）。</summary>
     public static string Current { get; } = Read();
 
+    internal static bool IsDevelopment(string version) =>
+        version.Split('.') is { Length: 5 } parts && parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit));
+
+    internal static bool Development { get; } = IsDevelopment(Current);
+
     private static string Read()
     {
         try

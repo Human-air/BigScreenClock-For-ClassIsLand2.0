@@ -110,6 +110,7 @@ public partial class FullScreenClockWindow : Window
         return 0;
     }
 
+    internal void SetTimetable(bool show) => Surface.SetTimetable(show);
     internal Models.GlassMode EffectiveGlassMode => Surface.EffectiveGlassMode;
     internal (int Batches, int Panels) GlassBakeTotals => Surface.GlassBakeTotals;
 
@@ -212,6 +213,7 @@ public partial class FullScreenClockWindow : Window
         // 复用走秒刷新，覆盖跨屏、DPI 和宿主只改偏移而不触发尺寸变化的情况。
         if (_ciContent != null) Surface.ReserveCiSpace(_ciContent);
         Surface.RefreshTimetable(now);
+        Surface.UpdateStatistics();
     }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
@@ -223,7 +225,7 @@ public partial class FullScreenClockWindow : Window
         }
 
         // 快速设置开着时，Esc 先关面板，不退大屏
-        if (e.Key == Key.Escape && (Surface.CloseQuickSettings() || Surface.CloseTimetable()))
+        if (e.Key == Key.Escape && (Surface.CloseQuickSettings() || Surface.CloseStatistics() || Surface.CloseTimetable()))
         {
             e.Handled = true;
             return;

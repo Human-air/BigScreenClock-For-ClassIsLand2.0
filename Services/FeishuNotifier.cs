@@ -112,6 +112,23 @@ public class FeishuNotifier
         return await SendInteractiveAsync("⏹ 已退出大屏时钟", "grey", fields, BuildNote(), false);
     }
 
+    internal Task<(bool Ok, string Message)> SendLessonAsync(LessonVolume lesson, bool partial)
+    {
+        if (!_settings.EnableFeishuNotify || !_settings.FeishuLessonSummary)
+            return Task.FromResult((false, "课堂汇总未启用"));
+        var fields = new List<(string Label, string Value)>
+        {
+            ("课程", $"{lesson.Subject}　{lesson.Start:MM-dd HH:mm}"),
+            ("有效采样", LessonVolume.Duration(lesson.Seconds)),
+            ("计数", lesson.Counts),
+            ("最长连续安静", LessonVolume.Duration(lesson.LongestQuiet)),
+            ("各档占比与时长", lesson.Distribution)
+        };
+        if (!string.IsNullOrWhiteSpace(_settings.DeviceName)) fields.Add(("设备", _settings.DeviceName));
+        return SendInteractiveAsync(partial ? "课堂音量统计（提前退出）" : "课堂音量统计",
+            "blue", fields, BuildNote(), false);
+    }
+
     /// <summary>设置页「测试发送」：忽略启用开关，只校验 Webhook 是否可用。</summary>
     public Task<(bool Ok, string Message)> SendTestAsync()
     {
@@ -213,7 +230,7 @@ public class FeishuNotifier
         {
             fieldObjs.Add(new Dictionary<string, object>
             {
-                ["is_short"] = true,
+                ["is_short"] = !value.Contains('\n'),
                 ["text"] = new Dictionary<string, object>
                 {
                     ["tag"] = "lark_md",

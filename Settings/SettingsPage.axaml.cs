@@ -116,8 +116,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public SettingsPage(bool embedded)
     {
         InitializeComponent();
-        IndexSettingLabels();
         Embedded = embedded;
+        SetupNavigation();
+        IndexSettingLabels();
         _settings = Plugin.Settings!;
         _earthquakePluginAvailable = CheckEarthquakePlugin();
         _earthquakeCheck.Tick += RefreshEarthquakeAvailability;
@@ -155,6 +156,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         };
         Unloaded += (_, _) =>
         {
+            EndCalibration();
             _earthquakeCheck.Stop();
             _previewSurface?.SuspendVisualWork();
             UnhookPositionLimits();
@@ -1467,11 +1469,14 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     public double NormalThresholdSliderMin => Math.Log10(_settings.DecibelGoodThreshold);
     public double NoisyThresholdSliderMin => Math.Log10(_settings.DecibelNormalThreshold);
 
+    private bool _syncingThresholds;
+
     public double DecibelQuietThresholdIndex
     {
         get => Math.Log10(_settings.DecibelQuietThreshold);
         set
         {
+            if (_syncingThresholds) return;
             _settings.DecibelQuietThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
             ClampThresholds();
             NotifyThresholdsChanged();
@@ -1482,6 +1487,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         get => Math.Log10(_settings.DecibelGoodThreshold);
         set
         {
+            if (_syncingThresholds) return;
             _settings.DecibelGoodThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
             ClampThresholds();
             NotifyThresholdsChanged();
@@ -1492,6 +1498,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         get => Math.Log10(_settings.DecibelNormalThreshold);
         set
         {
+            if (_syncingThresholds) return;
             _settings.DecibelNormalThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
             ClampThresholds();
             NotifyThresholdsChanged();
@@ -1502,6 +1509,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         get => Math.Log10(_settings.DecibelNoisyThreshold);
         set
         {
+            if (_syncingThresholds) return;
             _settings.DecibelNoisyThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
             ClampThresholds();
             NotifyThresholdsChanged();
@@ -1531,6 +1539,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void SetThreshold(string propName, string value, Action<double> setter)
     {
+        if (_syncingThresholds) return;
         if (double.TryParse(value, out var v))
         {
             setter(Math.Clamp(v, ThresholdMin, ThresholdMax));
@@ -1555,17 +1564,23 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     /// </summary>
     private void NotifyThresholdsChanged()
     {
-        OnPropertyChanged(nameof(DecibelQuietThresholdText));
-        OnPropertyChanged(nameof(DecibelGoodThresholdText));
-        OnPropertyChanged(nameof(DecibelNormalThresholdText));
-        OnPropertyChanged(nameof(DecibelNoisyThresholdText));
-        OnPropertyChanged(nameof(DecibelQuietThresholdIndex));
-        OnPropertyChanged(nameof(DecibelGoodThresholdIndex));
-        OnPropertyChanged(nameof(DecibelNormalThresholdIndex));
-        OnPropertyChanged(nameof(DecibelNoisyThresholdIndex));
-        OnPropertyChanged(nameof(GoodThresholdSliderMin));
-        OnPropertyChanged(nameof(NormalThresholdSliderMin));
-        OnPropertyChanged(nameof(NoisyThresholdSliderMin));
+        // 先更新滑块下限，再显示新值。批量下调时，旧下限会把建议值钳回并通过双向绑定写回。
+        _syncingThresholds = true;
+        try
+        {
+            OnPropertyChanged(nameof(GoodThresholdSliderMin));
+            OnPropertyChanged(nameof(NormalThresholdSliderMin));
+            OnPropertyChanged(nameof(NoisyThresholdSliderMin));
+            OnPropertyChanged(nameof(DecibelQuietThresholdIndex));
+            OnPropertyChanged(nameof(DecibelGoodThresholdIndex));
+            OnPropertyChanged(nameof(DecibelNormalThresholdIndex));
+            OnPropertyChanged(nameof(DecibelNoisyThresholdIndex));
+            OnPropertyChanged(nameof(DecibelQuietThresholdText));
+            OnPropertyChanged(nameof(DecibelGoodThresholdText));
+            OnPropertyChanged(nameof(DecibelNormalThresholdText));
+            OnPropertyChanged(nameof(DecibelNoisyThresholdText));
+        }
+        finally { _syncingThresholds = false; }
     }
 
     // ===== 记录参数 =====
@@ -2657,6 +2672,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         }
     }
 
+    public bool FeishuLessonSummary
+    {
+        get => _settings.FeishuLessonSummary;
+        set { _settings.FeishuLessonSummary = value; OnPropertyChanged(nameof(FeishuLessonSummary)); }
+    }
+
     public bool FeishuNotifyEnterExit
     {
         get => _settings.FeishuNotifyEnterExit;
@@ -2734,13 +2755,6 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     }
 
     public new event PropertyChangedEventHandler? PropertyChanged;
-    /// <summary>顶部快捷跳转：把目标板块滚到设置区的正中间。</summary>
-    private void JumpToSection_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string name }) return;
-        if (this.FindControl<Control>(name) is { } target) JumpToSetting(target);
-    }
-
     protected void OnPropertyChanged(string propertyName)
         => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
 }

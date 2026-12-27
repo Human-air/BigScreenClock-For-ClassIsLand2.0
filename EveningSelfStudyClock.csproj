@@ -82,7 +82,7 @@
                     // 新检出的源码没有本机计数文件，用最近已发布的基线初始化。
                     var saved = System.IO.File.Exists(CounterFile)
                         ? System.IO.File.ReadAllLines(CounterFile)
-                        : new[] { "1.2.4.0", "17" };
+                        : new[] { "1.2.5.0", "0" };
                     if (saved.Length < 2 || !Version.TryParse(saved[0].Trim(), out var baseline) ||
                         baseline.Revision < 0 || !int.TryParse(saved[1].Trim(), out var last) || last < 0)
                         throw new Exception("devbuild.txt 应为最近发布的四位版本号和非负计数");

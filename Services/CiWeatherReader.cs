@@ -55,6 +55,7 @@ public static class CiWeatherReader
     internal sealed class Snapshot
     {
         internal bool Retry;
+        internal long Updated;
         internal string? Code, Temperature;
         internal List<AlertInfo> Alerts = new();
         internal int[]? Minutes, Hours;
@@ -84,14 +85,9 @@ public static class CiWeatherReader
             var age = reference - updated;
             if (age < TimeSpan.Zero || age > TimeSpan.FromHours(36)) return new();
 
-            var data = new Snapshot();
-            if (TryGetProp(lw, "forecastDaily", out var daily) && TryGetProp(daily, "temperature", out var temperature)
-                && TryGetProp(temperature, "value", out var days) && days.ValueKind == JsonValueKind.Array)
-            {
-                int i = (reference.Date - updated.Date).Days;
-                double? Temp(int day, string field) => day < days.GetArrayLength() ? ReadTempNumber(days[day], field) : null;
-                data.Daily = (Temp(i, "from"), Temp(i, "to"), Temp(i + 1, "from"), Temp(i + 1, "to"));
-            }
+            var data = new Snapshot { Updated = stamp };
+            if (TryGetProp(lw, "forecastDaily", out var daily))
+                data.Daily = ParseDaily(daily, updated, reference);
 
             // 实况、天气预警及短时降水使用更短的有效期。
             if (age > TimeSpan.FromHours(2)) return data;
@@ -133,11 +129,52 @@ public static class CiWeatherReader
         }
     }
 
+    internal static (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin)
+        ParseDaily(JsonElement daily, DateTimeOffset updated, DateTimeOffset now)
+    {
+        if (!TryGetProp(daily, "temperature", out var temperature) ||
+            !TryGetProp(temperature, "value", out var days) || days.ValueKind != JsonValueKind.Array) return default;
+        // 夜间刷新时预报首日可能与更新时间不同。优先用预报自身的日出日期对齐。
+        var first = updated.ToOffset(now.Offset).Date;
+        if (TryGetProp(daily, "sunRiseSet", out var sun) && TryGetProp(sun, "value", out var dates)
+            && dates.ValueKind == JsonValueKind.Array && dates.GetArrayLength() > 0
+            && DateTimeOffset.TryParse(GetStr(dates[0], "from"), CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var sunrise))
+            first = sunrise.Date;
+        int i = (now.Date - first).Days;
+        (double? High, double? Low) Range(int index)
+        {
+            if (index < 0 || index >= days.GetArrayLength()) return default;
+            var from = ReadTempNumber(days[index], "from");
+            var to = ReadTempNumber(days[index], "to");
+            return from < to ? (to, from) : (from, to);
+        }
+        var today = Range(i);
+        var tomorrow = Range(i + 1);
+        return (today.High, today.Low, tomorrow.High, tomorrow.Low);
+    }
+
+    internal static (string Title, string Detail)? Cooling(
+        (double? TodayMax, double? TodayMin, double? TomorrowMax, double? TomorrowMin) daily, double threshold)
+    {
+        var highDrop = daily.TodayMax - daily.TomorrowMax;
+        var lowDrop = daily.TodayMin - daily.TomorrowMin;
+        var high = highDrop >= threshold;
+        var low = lowDrop >= threshold;
+        if (!high && !low) return null;
+        var title = high && low ? $"明日降温 {Math.Max(highDrop!.Value, lowDrop!.Value):0.#}℃"
+            : high ? $"明日最高温降 {highDrop:0.#}℃" : $"明日最低温降 {lowDrop:0.#}℃";
+        var detail = new List<string>();
+        if (high) detail.Add($"最高温从 {daily.TodayMax:0.#}℃ 降至 {daily.TomorrowMax:0.#}℃");
+        if (low) detail.Add($"最低温从 {daily.TodayMin:0.#}℃ 降至 {daily.TomorrowMin:0.#}℃");
+        return (title, string.Join("，", detail));
+    }
+
     private static double? ReadTempNumber(JsonElement element, string name)
     {
         if (element.ValueKind != JsonValueKind.Object || !TryGetProp(element, name, out var value)) return null;
         var text = value.ValueKind == JsonValueKind.String ? value.GetString() : value.ToString();
-        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed) ? parsed : null;
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && parsed is >= -90 and <= 65 ? parsed : null;
     }
 
     /// <summary>weathercn 天气码中「降水」类码（雨/雪/冻雨，雾/霾/沙尘不算）。用于未来降雨提醒。</summary>

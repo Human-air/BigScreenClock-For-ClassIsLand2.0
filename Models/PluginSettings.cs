@@ -108,6 +108,7 @@ public class PluginSettings : INotifyPropertyChanged
     private bool _feishuDirectConnection;
     private bool _feishuNotifyNoise = true;
     private bool _feishuNotifyNormal = true;
+    private bool _feishuLessonSummary;
     private bool _feishuNotifyEnterExit = true;
     private bool _feishuSectionExpanded;
 
@@ -961,14 +962,14 @@ public class PluginSettings : INotifyPropertyChanged
         set { _showSolarTermReminder = value; OnPropertyChanged(); }
     }
 
-    /// <summary>是否显示降温提醒（明天最低温比今天低够阈值）。</summary>
+    /// <summary>是否显示降温提醒（明天最高温或最低温比今天低够阈值）。</summary>
     public bool ShowCoolingReminder
     {
         get => _showCoolingReminder;
         set { _showCoolingReminder = value; OnPropertyChanged(); }
     }
 
-    /// <summary>降温提醒阈值（摄氏度）：明天最低温比今天低多少度才提醒。</summary>
+    /// <summary>降温提醒阈值（摄氏度）：明天最高温或最低温比今天低多少度才提醒。</summary>
     public double CoolingAlertThreshold
     {
         get => _coolingAlertThreshold;
@@ -1137,6 +1138,12 @@ public class PluginSettings : INotifyPropertyChanged
     }
 
     /// <summary>是否推送进入 / 退出大屏时钟通知。</summary>
+    public bool FeishuLessonSummary
+    {
+        get => _feishuLessonSummary;
+        set { _feishuLessonSummary = value; OnPropertyChanged(); }
+    }
+
     public bool FeishuNotifyEnterExit
     {
         get => _feishuNotifyEnterExit;

@@ -42,8 +42,18 @@ public partial class ClockSurface
         ShowTimetable();
     }
 
+    internal void SetTimetable(bool show)
+    {
+        if (!show) { Timetable.ClosePicker(); CloseTimetable(); return; }
+        if (!CanOpenTimetable) return;
+        _openedByPeriod = _hoverPreview = false;
+        if (!Timetable.IsOpen) ShowTimetable();
+        else Timetable.IsHitTestVisible = true;
+    }
+
     private void ShowTimetable()
     {
+        CloseStatistics();
         RulesPopup.IsOpen = false;
         Timetable.IsHitTestVisible = !_hoverPreview;
         Timetable.Show(Backdrop);

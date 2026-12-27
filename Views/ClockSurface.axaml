@@ -306,6 +306,7 @@
                 <Border Grid.Column="0" VerticalAlignment="Center" ClipToBounds="True"
                         TextElement.FontSize="{Binding CountFontSize}"
                         x:Name="CounterAreaBorder" HorizontalAlignment="Left"
+                        Cursor="Hand" PointerPressed="ShowStatistics"
                         PointerEntered="CounterArea_PointerEntered"
                         PointerExited="CounterArea_PointerExited">
                     <!-- 整条按同一比例缩小，计数和状态都能在左下角完整显示。 -->
@@ -571,6 +572,37 @@
                 </ControlTemplate>
             </ProgressBar.Template>
         </ProgressBar>
+        <Viewbox Grid.Row="0" x:Name="DevelopmentNote" IsVisible="False" IsHitTestVisible="False"
+                 HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20,0,40,3" StretchDirection="DownOnly">
+            <TextBlock x:Name="DevelopmentText" Foreground="{Binding Chrome.TextPrimary}" Opacity="0.78" FontSize="12"/>
+        </Viewbox>
+        <Grid Grid.RowSpan="2" x:Name="StatisticsOverlay" IsVisible="False">
+            <Border Background="Transparent" PointerPressed="DismissStatistics"/>
+            <Border CornerRadius="12" Background="{Binding Chrome.PopupBackground}" VerticalAlignment="Bottom"
+                    HorizontalAlignment="Left" Margin="16,12,16,60" Padding="18,14" MaxWidth="390"
+                    BorderThickness="1" BorderBrush="{Binding Chrome.PopupBorder}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="本节课音量统计" FontSize="17" FontWeight="Bold"
+                                       VerticalAlignment="Center" Foreground="{Binding Chrome.PopupText}"/>
+                            <Button Grid.Column="1" Content="关闭" Click="DismissStatistics" Padding="10,4"/>
+                        </Grid>
+                        <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
+                            <TextBlock x:Name="LessonSummary" TextWrapping="NoWrap" FontSize="14"
+                                       Foreground="{Binding Chrome.PopupText}"/>
+                        </Viewbox>
+                        <Border Height="54" Background="{Binding Chrome.PopupBorder}" ClipToBounds="True" Padding="5">
+                            <Canvas x:Name="TrendHost">
+                                <Polyline x:Name="VolumeTrend" Stroke="{Binding Chrome.PopupText}" StrokeThickness="2"/>
+                            </Canvas>
+                        </Border>
+                        <TextBlock Text="音量趋势由左至右。课间、上课保护和校准期间不计入统计。"
+                                   TextWrapping="Wrap" FontSize="12" Opacity="0.75" Foreground="{Binding Chrome.PopupText}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
         <views:TimetableOverlay x:Name="Timetable" Grid.RowSpan="2" IsVisible="False"/>
         </Grid>
 

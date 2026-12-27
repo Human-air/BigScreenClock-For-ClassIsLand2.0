@@ -16,10 +16,9 @@ public partial class SettingsPage
     // 在绑定用户配置之前只收集静态标签，绝不索引输入框、设备列表、密钥或 Webhook 值。
     private void IndexSettingLabels()
     {
-        foreach (var button in Categories.Children.OfType<Button>())
+        foreach (var (group, sections) in _groups)
+        foreach (var section in sections)
         {
-            if (button.Tag is not string name || button.Content is not string group ||
-                this.FindControl<Control>(name) is not { } section) continue;
             foreach (var item in section.GetLogicalDescendants().OfType<Control>())
             {
                 string? title = item switch
@@ -52,19 +51,12 @@ public partial class SettingsPage
         SettingQuery.TextChanged += (_, _) => RefreshSearch();
     }
 
-    private void ToggleCategories(object? sender, RoutedEventArgs e)
-    {
-        SettingQuery.Clear();
-        Categories.IsVisible = !Categories.IsVisible;
-    }
-
     private void RefreshSearch()
     {
         var query = SettingQuery.Text?.Trim() ?? "";
         SearchHits.Children.Clear();
         SearchList.IsVisible = query.Length > 0;
         if (!SearchList.IsVisible) return;
-        Categories.IsVisible = false;
         var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var results = _labels.Where(label => words.All(word => label.Keywords.Contains(word, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(label => label.Title == query ? 0 : label.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ? 1 : 2);
@@ -81,7 +73,7 @@ public partial class SettingsPage
                 HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
                 Padding = new Thickness(10, 5)
             };
-            hit.Click += (_, _) => JumpToSetting(result.Target);
+            hit.Click += (_, _) => JumpToSetting(result.Group, result.Target);
             SearchHits.Children.Add(hit);
         }
         if (SearchHits.Children.Count == 0)
@@ -99,10 +91,9 @@ public partial class SettingsPage
         e.Handled = true;
     }
 
-    private void JumpToSetting(Control target)
+    private void JumpToSetting(string group, Control target)
     {
-        Categories.IsVisible = SearchList.IsVisible = false;
-        SettingQuery.Clear();
+        Navigate(group);
         foreach (var parent in target.GetLogicalAncestors())
         {
             if (parent == CourseInfoOptions) IsCourseInfoSectionExpanded = true;
