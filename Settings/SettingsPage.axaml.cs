@@ -316,6 +316,20 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PluginSettings.Scenes)) RefreshSceneControls();
+        if (e.PropertyName is nameof(PluginSettings.BackgroundEnabled) or nameof(PluginSettings.BackgroundImageFile))
+        {
+            OnPropertyChanged(nameof(BackgroundStatus));
+            OnPropertyChanged(nameof(GlassAvailable));
+        }
+        if (e.PropertyName == nameof(PluginSettings.ClockBrightness))
+        {
+            OnPropertyChanged(nameof(ClockBrightness));
+            OnPropertyChanged(nameof(ClockBrightnessText));
+        }
+        if (e.PropertyName == nameof(PluginSettings.RecordingEnabled))
+            OnPropertyChanged(nameof(RecordingEnabled));
+        if (e.PropertyName == nameof(PluginSettings.ActiveScene)) RefreshAfterSceneChange();
         // 时钟/音量条的位置会被大屏那边按限位改写（写回实际位置），滑块要跟着动
         if (e.PropertyName is nameof(PluginSettings.ClockPositionPercent))
         {
@@ -935,6 +949,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void NotifyGlassAppearance()
     {
+        OnPropertyChanged(nameof(BackgroundStatus));
         OnPropertyChanged(nameof(GlassModeIndex));
         OnPropertyChanged(nameof(IsOpacityRowVisible));
         OnPropertyChanged(nameof(IsGrainRowVisible));
@@ -1143,7 +1158,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
         _layoutSliders.AddRange(new[]
         {
-            ClockFontSlider, CourseInfoFontSlider, CountFontSlider,
+            SceneBrightnessSlider, ClockBrightnessSlider, ClockFontSlider, CourseInfoFontSlider, CountFontSlider,
             ClockPositionSlider, VolumePositionSlider, CourseInfoPositionSlider, CameraAlertFontSlider,
             VisibleWidthSlider,
             BackgroundDimSlider, GlassOpacitySlider, GlassBlurRadiusSlider,
@@ -2187,6 +2202,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     {
         OnPropertyChanged(nameof(HasSettingsPassword));
         OnPropertyChanged(nameof(PasswordStatusText));
+        OnPropertyChanged(nameof(SceneControlsLocked));
         OnPropertyChanged(nameof(IsShowSwitchesEditable));
         OnPropertyChanged(nameof(IsRecordParamsEditable));
         OnPropertyChanged(nameof(IsAppearanceEditable));
@@ -2206,7 +2222,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         NotifyPromptPanel();
     }
 
-    private static bool ComputeNeedsManagementPassword()
+    internal static bool ComputeNeedsManagementPassword()
     {
         try
         {

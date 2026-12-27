@@ -19,7 +19,7 @@ public partial class SettingsPage
         AddGroup("显示与提醒", "课程信息、课表、日期、天气和摄像头", SectionShowSwitches);
         AddGroup("外观与布局", "主题、背景、玻璃效果和组件位置", SectionAppearance);
         AddGroup("教室音量与吵闹计数", "环境校准、阈值、记录规则和课堂统计", SectionVolume, SectionRecordParams);
-        AddGroup("触发与运行", "目标课程、界面动画和最小化行为", SectionTriggerCourse, SectionRun);
+        AddGroup("场景与运行", "午休、晚自习、触发课程和运行设置", SectionScenes, SectionTriggerCourse, SectionRun);
         AddGroup("飞书推送", "提醒、课堂汇总和机器人设置", SectionFeishu);
         AddGroup("保护与迁移", "访问密码、设置导入与导出", SectionProtection, SectionMigration);
         if (!Embedded) RootGrid.SizeChanged += (_, _) => AdaptColumns();

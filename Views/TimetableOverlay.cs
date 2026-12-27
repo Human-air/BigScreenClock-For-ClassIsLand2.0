@@ -17,6 +17,7 @@ namespace EveningSelfStudyClock.Views;
 /// <summary>只占用 Shell 的覆盖层。测量不会撑大 Shell 或改变时钟、玻璃目标的坐标。</summary>
 public sealed class TimetableOverlay : Panel
 {
+    private static readonly Avalonia.Input.Cursor HandCursor = new(Avalonia.Input.StandardCursorType.Hand);
     private static readonly ClockBrushes Dark = ClockBrushes.From(ClockTheme.Dark);
     private static readonly ClockBrushes Light = ClockBrushes.From(ClockTheme.Light);
     private static readonly IBrush LightTint = Brush.Parse("#C8FFFFFF");
@@ -29,6 +30,13 @@ public sealed class TimetableOverlay : Panel
     private readonly VisualTween _reveal = new();
     private readonly TranslateTransform _slide = new();
     internal bool IsOpen { get; private set; }
+    private readonly Border _detailBody = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9) };
+    private readonly Viewbox _detail = new()
+    {
+        StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Bottom, IsVisible = false
+    };
+    private LessonCell? _detailCell;
     private readonly Grid _strip = new() { Background = Brushes.Transparent, ClipToBounds = true };
     private readonly Grid _frost = new() { IsHitTestVisible = false };
     private readonly FrostedCardBackdrop _backdrop = new() { Radius = 0, LocalBlurFallback = true };
@@ -65,12 +73,16 @@ public sealed class TimetableOverlay : Panel
         dismiss.PointerPressed += (_, e) =>
         {
             e.Handled = true;
-            if (!ClosePicker()) Dismiss?.Invoke();
+            if (!ClosePicker() && !CloseDetail()) Dismiss?.Invoke();
         };
         _theme.Child = _surface;
         Children.Add(_theme);
         _surface.Children.Add(dismiss);
         _surface.Children.Add(_strip);
+        _detail.Child = _detailBody;
+        _surface.Children.Add(_detail);
+        _detail.Tapped += (_, e) => { CloseDetail(); e.Handled = true; };
+        _scroll.ScrollChanged += (_, e) => { if (e.OffsetDelta.X != 0) CloseDetail(); };
         _strip.Children.Add(_frost);
         _frost.Children.Add(_backdrop);
         _frost.Children.Add(_tint);
@@ -121,15 +133,60 @@ public sealed class TimetableOverlay : Panel
         _tint.Background = wallpaper
             ? (light ? LightTint : DarkTint)
             : layer?.ThemeBackground ?? Brushes.Transparent;
-        _pickerBody.Background = _chrome.PopupBackground;
+        _pickerBody.Background = _detailBody.Background = _chrome.PopupBackground;
+        _detailBody.BorderBrush = _chrome.PopupBorder;
+        _detailBody.BorderThickness = new Thickness(1);
+        TextElement.SetForeground(_detailBody, _chrome.PopupText);
         _date.Foreground = _chrome.TextBody;
         if (vm != null) TextElement.SetFontFamily(_surface, vm.ClockFontFamily);
         foreach (LessonCell cell in _lessons.Children) cell.ApplyPalette(_chrome);
         Fit();
     }
 
+    internal bool CloseDetail()
+    {
+        if (_detailCell == null) return false;
+        _detail.IsVisible = false;
+        _detailCell = null;
+        _detailBody.Child = null;
+        return true;
+    }
+
+    private void ToggleDetail(LessonCell cell, TimeSlot slot, string name)
+    {
+        ClosePicker();
+        bool same = _detailCell == cell;
+        CloseDetail();
+        if (same) return;
+        var title = slot.IsChangedClass ? $"{name}　临时调课" : name;
+        var teacher = string.IsNullOrWhiteSpace(slot.TeacherName) ? "" : $"　{slot.TeacherName}";
+        _detailBody.Child = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 17 },
+                new TextBlock { Text = $"{slot.Start:hh\\:mm} – {slot.End:hh\\:mm}{teacher}", FontSize = 15 }
+            }
+        };
+        _detailCell = cell;
+        _detail.IsVisible = true;
+        PositionDetail();
+    }
+
+    private void PositionDetail()
+    {
+        if (_detailCell is not { } cell || Bounds.Width < 24) return;
+        var middle = cell.TranslatePoint(new Point(cell.Bounds.Width / 2, 0), _surface)?.X ?? Bounds.Width / 2;
+        _detailBody.Measure(Size.Infinity);
+        var w = Math.Min(_detailBody.DesiredSize.Width, Bounds.Width - 16);
+        var x = Math.Clamp(middle - w / 2, 8, Math.Max(8, Bounds.Width - 8 - w));
+        _detail.Margin = new Thickness(x, 8, 8, _strip.Height + 2);
+    }
+
     private void TogglePicker()
     {
+        CloseDetail();
         if (ClosePicker()) return;
         if (_picker == null)
         {
@@ -145,7 +202,7 @@ public sealed class TimetableOverlay : Panel
                 button.Click += (_, _) => action();
                 choices.Children.Add(button);
             }
-            Add("今天", () => Choose(null));
+            Add("今天", () => Choose(_today));
             Add("明天", () => Choose(_today.AddDays(1)));
             Add("收起", () => { ClosePicker(); Dismiss?.Invoke(); });
             _pickerBody.Child = new StackPanel { Spacing = 6, Children = { _calendar, choices } };
@@ -232,6 +289,7 @@ public sealed class TimetableOverlay : Panel
     internal void Hide(bool animate = false)
     {
         ClosePicker();
+        CloseDetail();
         IsOpen = false;
         IsHitTestVisible = false;
         if (animate && _strip.Opacity > 0) Reveal(false);
@@ -269,6 +327,7 @@ public sealed class TimetableOverlay : Panel
         if (_today == now.Date && _displayDate == day.Date && _current == active &&
             _completed == completed && _message == day.Message && _shown.SequenceEqual(_pending)) return;
 
+        CloseDetail();
         _today = now.Date;
         _displayDate = day.Date;
         _message = day.Message;
@@ -290,6 +349,14 @@ public sealed class TimetableOverlay : Panel
             var name = string.IsNullOrWhiteSpace(slot.SubjectName) ? "未排课" : slot.SubjectName;
             var cell = new LessonCell(name, _chrome, active < 0 ? null : i - active, i < completed, true);
             ToolTip.SetTip(cell, $"{name}   {slot.Start:hh\\:mm} – {slot.End:hh\\:mm}");
+            if (slot.IsChangedClass) cell.MarkChanged();
+            cell.Cursor = HandCursor;
+            cell.Tapped += (_, e) =>
+            {
+                if (!IsOpen) return;
+                ToggleDetail(cell, slot, name);
+                e.Handled = true;
+            };
             _lessons.Children.Add(cell);
         }
         Fit();
@@ -310,10 +377,12 @@ public sealed class TimetableOverlay : Panel
         foreach (LessonCell cell in _lessons.Children)
         {
             cell.Label.FontSize = cell.Current ? Math.Round(font * 1.18) : font;
+            cell.ScaleBadge(font);
             cell.Label.Measure(Size.Infinity);
             tallest = Math.Max(tallest, cell.Label.DesiredSize.Height);
         }
         _strip.Height = Math.Min(Bounds.Height, Math.Max(_date.DesiredSize.Height, tallest + 29) + 16);
+        PositionDetail();
         int count = _lessons.Children.Count;
         _focusIndex = _current >= 0 ? _current : Math.Min(_completed, count - 1);
         _scroll.MaxWidth = double.PositiveInfinity;
@@ -391,6 +460,50 @@ public sealed class TimetableOverlay : Panel
             ApplyPalette(chrome);
         }
 
+        private Border? _badge;
+
+        internal void MarkChanged()
+        {
+            var glyph = new TextBlock
+            {
+                Text = "调", FontWeight = FontWeight.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            };
+            _badge = new Border
+            {
+                CornerRadius = new CornerRadius(100), Child = glyph,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                IsHitTestVisible = false
+            };
+            // 和 CI 的强调色按钮共用底色与对比文字，切换外观色时自动更新。
+            void SyncAccent()
+            {
+                IBrush Resolve(string key, string fallback, IBrush defaultBrush)
+                {
+                    if (_badge.TryFindResource(key, out var value) && value is IBrush primary) return primary;
+                    return _badge.TryFindResource(fallback, out value) && value is IBrush brush ? brush : defaultBrush;
+                }
+                _badge.Background = Resolve("AccentFillColorDefaultBrush", "AccentButtonBackground", Brushes.RoyalBlue);
+                glyph.Foreground = Resolve("TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", Brushes.White);
+            }
+            _badge.AttachedToVisualTree += (_, _) => SyncAccent();
+            _badge.ActualThemeVariantChanged += (_, _) => SyncAccent();
+            ((IResourceHost)_badge).ResourcesChanged += (_, _) => SyncAccent();
+            Child = null;
+            Child = new Grid { HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center, Children = { Label, _badge } };
+        }
+
+        internal void ScaleBadge(double font)
+        {
+            if (_badge == null) return;
+            var diameter = Math.Max(15, Math.Round(font * .78));
+            _badge.Width = _badge.Height = diameter;
+            ((TextBlock)_badge.Child!).FontSize = Math.Round(diameter * .68);
+            var inset = Math.Ceiling(diameter * .87);
+            Label.Margin = new Thickness(inset, Math.Ceiling(diameter * .48), inset, 0);
+        }
+
         public void ApplyPalette(ClockBrushes chrome)
         {
             Label.Foreground = _done ? chrome.TextSecondary : chrome.TextPrimary;
@@ -416,6 +529,8 @@ public sealed class TimetableOverlay : Panel
         {
             base.Render(context);
             if (!_ticks) return;
+            // 整个课格都可点，触屏不用准确点中笔画或刻度线。
+            context.DrawRectangle(Brushes.Transparent, null, new Rect(Bounds.Size));
             var w = Bounds.Width;
             var h = Bounds.Height;
             var span = w;

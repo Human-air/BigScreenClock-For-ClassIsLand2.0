@@ -60,7 +60,7 @@ public partial class ClockSurface : UserControl
         Timetable.Dismiss += () => CloseTimetable();
         Timetable.SelectDate += date =>
         {
-            _selectedDate = date;
+            _selectedDate = date ?? (DataContext as FullScreenClockViewModel)?.VirtualNow.Date;
             UpdateSelectedSchedule(force: true);
         };
 
@@ -415,6 +415,15 @@ public partial class ClockSurface : UserControl
 
     private void OnPluginSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PluginSettings.ActiveScene))
+        {
+            if (Plugin.Settings?.RecordingEnabled == false) CloseStatistics();
+            if (Plugin.Settings is { ShowCourseInfo: false, AutoShowTimetable: false })
+                HideTimetable(immediately: true);
+            ApplyBackdrop();
+            UpdatePreviewPlaceholders();
+            return;
+        }
         // 按住设置项（滑块把手）时快速设置面板淡下去，好看清后面被改的那块大屏；
         // 不 return：AdjustingLayout 同时也是背景层「先别重烘」的闸，下面照样要处理。
         if (e.PropertyName is nameof(PluginSettings.FlipClockEnabled) or nameof(PluginSettings.AutoGlassRecovery)
@@ -459,8 +468,9 @@ public partial class ClockSurface : UserControl
 
         // 预览里的假内容跟着这两项开关走；它们不进玻璃，不用重烘
         if (e.PropertyName is nameof(PluginSettings.ShowNoisyCounter)
-            or nameof(PluginSettings.ShowCourseInfo))
+            or nameof(PluginSettings.RecordingEnabled) or nameof(PluginSettings.ShowCourseInfo))
         {
+            if (Plugin.Settings?.RecordingEnabled == false) CloseStatistics();
             UpdatePreviewPlaceholders();
             return;
         }
@@ -577,7 +587,7 @@ public partial class ClockSurface : UserControl
         var preview = IsPreview && vm is not null;
 
         CounterSegments.IsVisible = vm?.NoisyDisplaySegments.Count > 0;
-        var counterOn = Plugin.Settings?.ShowNoisyCounter ?? true;
+        var counterOn = Plugin.Settings is not ({ ShowNoisyCounter: false } or { RecordingEnabled: false });
         PreviewCounterPlaceholder.IsVisible = preview && counterOn && vm!.NoisyDisplaySegments.Count == 0;
         CounterAreaBorder.IsVisible = counterOn && (preview || CounterSegments.IsVisible || vm?.RecordingInCounter == true);
         if (!CounterAreaBorder.IsVisible) RulesPopup.IsOpen = false;
@@ -636,6 +646,7 @@ public partial class ClockSurface : UserControl
         if (DataContext is not FullScreenClockViewModel vm) return;
         if (Plugin.Settings is not { } settings) return;
 
+        if (settings.ApplyingScene) return;
         // 总开关关着 = 背景图与玻璃一并收掉，哪怕设置里选过图/开过玻璃
         var on = settings.BackgroundEnabled;
 

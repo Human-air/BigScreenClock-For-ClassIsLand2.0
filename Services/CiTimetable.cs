@@ -7,6 +7,20 @@ namespace EveningSelfStudyClock.Services;
 
 internal sealed record DaySchedule(DateTime Date, IReadOnlyList<TimeSlot> Slots, string? Message = null)
 {
+    // 结束时刻仍属于本节课。空课表、未排课和课间不用于判断放学。
+    internal DateTime DefaultDate(DateTime now)
+    {
+        if (Date != now.Date || Message != null) return now.Date;
+        var scheduled = false;
+        foreach (var slot in Slots)
+        {
+            if (!slot.IsClass || string.IsNullOrWhiteSpace(slot.SubjectName)) continue;
+            if (now.TimeOfDay <= slot.End) return now.Date;
+            scheduled = true;
+        }
+        return scheduled ? now.Date.AddDays(1) : now.Date;
+    }
+
     public TimeSlot? Current(DateTime now)
     {
         if (Date != now.Date) return null;
@@ -31,7 +45,10 @@ internal static class CiTimetable
             var plan = lessons.GetClassPlanByDate(date, out _);
             if (plan?.TimeLayout == null) return new(date, [], "当天无课表");
             var profile = provider.GetRequiredService<IProfileService>().Profile;
-            return Map(date, plan, id => profile.Subjects.TryGetValue(id, out var subject) ? subject.Name : null);
+            // CI 只在课表成为当前课表时重算调课标记。浏览其他日期也按它关联的源课表比对。
+            var source = plan.OverlaySourceId is { } key ? profile.ClassPlans.GetValueOrDefault(key) : null;
+            return Map(date, plan, id => profile.Subjects.GetValueOrDefault(id)?.Name,
+                id => profile.Subjects.GetValueOrDefault(id)?.TeacherName, source);
         }
         catch (Exception ex)
         {
@@ -40,7 +57,8 @@ internal static class CiTimetable
         }
     }
 
-    internal static DaySchedule Map(DateTime date, ClassPlan plan, Func<Guid, string?> subjectName)
+    internal static DaySchedule Map(DateTime date, ClassPlan plan, Func<Guid, string?> subjectName,
+        Func<Guid, string?>? teacherName = null, ClassPlan? source = null)
     {
         var slots = new List<TimeSlot>(plan.Classes.Count * 2);
         var valid = plan.ValidTimeLayoutItems;
@@ -60,7 +78,11 @@ internal static class CiTimetable
             slots.Add(new TimeSlot
             {
                 Start = item.StartTime, End = item.EndTime, IsClass = i >= 0,
-                SubjectName = name
+                SubjectName = name,
+                TeacherName = i < 0 ? null : teacherName?.Invoke(plan.Classes[i].SubjectId)?.Trim(),
+                IsChangedClass = i >= 0 && (source != null && source.Classes.Count == plan.Classes.Count
+                    ? source.Classes[i].SubjectId != plan.Classes[i].SubjectId
+                    : plan.Classes[i].IsChangedClass)
             });
         }
         return new(date.Date, slots);

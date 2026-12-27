@@ -120,7 +120,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private bool _isWindowVisible;
     private bool _isInBreak;
     private bool _hasCurrentLesson;
-    private bool CanShowCounter => _settings.ShowNoisyCounter && _hasCurrentLesson &&
+    private bool CanShowCounter => _settings.RecordingEnabled && _settings.ShowNoisyCounter && _hasCurrentLesson &&
         !_isInBreak && !string.IsNullOrWhiteSpace(_currentClassName);
     private DateTime _classStartTime;
     private string _courseInfoText = "";
@@ -202,7 +202,18 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName == nameof(PluginSettings.ShowDecibelMeter))
+        if (args.PropertyName == nameof(PluginSettings.ClockBrightness))
+            OnPropertyChanged(nameof(ClockOpacity));
+        else if (args.PropertyName == nameof(PluginSettings.ActiveScene) ||
+                 args.PropertyName == nameof(PluginSettings.RecordingEnabled) && !_settings.ApplyingScene)
+        {
+            _decibelService.SetCountingBlocked(_isInBreak || IsInProtection(), newPeriod: true);
+            _lesson?.Interrupt();
+            if (args.PropertyName == nameof(PluginSettings.ActiveScene)) ApplyThemePalette();
+            UpdateRecording();
+            UpdateNoisyDisplay();
+        }
+        else if (args.PropertyName == nameof(PluginSettings.ShowDecibelMeter))
             ShowDecibelMeter = _settings.ShowDecibelMeter;
         else if (args.PropertyName == nameof(PluginSettings.ShowCourseInfo))
             ShowCourseInfo = _settings.ShowCourseInfo;
@@ -453,8 +464,10 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         }
     }
 
+    public double ClockOpacity => _settings.ClockBrightness / 100d;
+
     private bool IsInProtection(DateTime? now = null)
-        => _settings.SkipFirst3Min
+        => !_settings.RecordingEnabled || _settings.SkipFirst3Min
            && ((now ?? NowVirtual) - _classStartTime).TotalSeconds < _settings.SkipFirstMinutes * 60;
 
     public string CurrentTime
@@ -2052,7 +2065,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         _counter.SetBreak(false);
         _currentClassName = "";
         _classStartTime = DateTime.MinValue;
-        _decibelService.SetCountingBlocked(false, newPeriod: true);
+        _decibelService.SetCountingBlocked(!_settings.RecordingEnabled, newPeriod: true);
         _isInBreak = false;
         _noisyDisplaySignature = null;
         CourseInfoText = "";
@@ -2653,6 +2666,8 @@ internal sealed record TimeSlot
     public TimeSpan End { get; set; }
     public bool IsClass { get; set; }
     public string? SubjectName { get; set; }
+    public string? TeacherName { get; init; }
+    public bool IsChangedClass { get; init; }
 }
 
 

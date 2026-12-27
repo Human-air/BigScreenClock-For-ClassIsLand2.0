@@ -8,6 +8,49 @@ namespace EveningSelfStudyClock.Models;
 
 public class PluginSettings : INotifyPropertyChanged
 {
+    private ClockScenes _scenes = new();
+    public ClockScenes Scenes
+    {
+        get => _scenes;
+        set
+        {
+            var previous = _scenes;
+            _scenes = value ?? new();
+            OnPropertyChanged();
+            if (previous.Active != _scenes.Active)
+                OnPropertyChanged(nameof(ActiveScene));
+        }
+    }
+
+    [JsonIgnore] internal bool ApplyingScene { get; set; }
+    [JsonIgnore] internal ClockScene ActiveScene => Scenes.Active;
+
+    private int _clockBrightness = 100;
+    public int ClockBrightness
+    {
+        get => _clockBrightness;
+        set
+        {
+            var percent = Math.Clamp(value, 10, 100);
+            if (_clockBrightness == percent) return;
+            _clockBrightness = percent;
+            OnPropertyChanged();
+        }
+    }
+
+    // 与角落里的计数文字是否可见分开，兼容旧配置隐藏文字但仍统计的行为。
+    private bool _recordingEnabled = true;
+    public bool RecordingEnabled
+    {
+        get => _recordingEnabled;
+        set
+        {
+            if (_recordingEnabled == value) return;
+            _recordingEnabled = value;
+            OnPropertyChanged();
+        }
+    }
+
     private ObservableCollection<string> _targetCourseNames = new() { "晚自习" };
     private double _decibelQuietThreshold = 0.030;
     private double _decibelGoodThreshold = 0.060;

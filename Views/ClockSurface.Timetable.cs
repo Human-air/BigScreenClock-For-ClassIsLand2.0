@@ -44,7 +44,7 @@ public partial class ClockSurface
 
     internal void SetTimetable(bool show)
     {
-        if (!show) { Timetable.ClosePicker(); CloseTimetable(); return; }
+        if (!show) { Timetable.ClosePicker(); Timetable.CloseDetail(); CloseTimetable(); return; }
         if (!CanOpenTimetable) return;
         _openedByPeriod = _hoverPreview = false;
         if (!Timetable.IsOpen) ShowTimetable();
@@ -63,7 +63,7 @@ public partial class ClockSurface
     internal bool CloseTimetable()
     {
         if (!Timetable.IsOpen) return false;
-        if (Timetable.ClosePicker()) return true;
+        if (Timetable.ClosePicker() || Timetable.CloseDetail()) return true;
         if (DataContext is FullScreenClockViewModel vm && Plugin.Settings is { } settings)
             _dismissedPeriod = ActivePeriod(vm.VirtualNow, settings);
         HideTimetable();
@@ -115,12 +115,12 @@ public partial class ClockSurface
     {
         if (DataContext is not FullScreenClockViewModel vm) return;
         var now = vm.VirtualNow;
-        var date = _selectedDate ?? now.Date;
+        var today = vm.ScheduleFor(now.Date, force);
+        var date = _selectedDate ?? today.DefaultDate(now);
         if (date == now.Date)
         {
-            _selectedDate = null;
             _selectedSchedule = null;
-            Timetable.Update(vm.ScheduleFor(date, force), now);
+            Timetable.Update(today, now);
             return;
         }
         // 只保留一个额外日期，浏览明天不影响今天的触发、计数和进度。

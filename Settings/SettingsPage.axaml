@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:EveningSelfStudyClock.Views"
              xmlns:models="using:EveningSelfStudyClock.Models"
              xmlns:cp="clr-namespace:Avalonia.Controls;assembly=Avalonia.Controls.ColorPicker"
              xmlns:ci="clr-namespace:ClassIsland.Core.MarkupExtensions;assembly=ClassIsland.Core"
@@ -152,7 +153,7 @@
                             </StackPanel>
                             <StackPanel Spacing="5" DataContext="{Binding TimetableSettings}">
                                 <TextBlock Text="课表浮层" FontSize="14"/>
-                                <TextBlock Text="悬停课程信息可预览底部课表，点击或轻点可固定，点击空白处收起。"
+                                <TextBlock Text="悬停预览课表，点击固定后可轻点课程查看时间和教师。「调」表示临时调课。当天课程结束后默认展示明天。"
                                            FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
                                 <CheckBox IsChecked="{Binding AutoShowTimetable, Mode=TwoWay}" FontSize="13"
                                           Content="在指定时段自动展开课表"/>
@@ -174,9 +175,11 @@
                     <CheckBox IsChecked="{Binding ShowNoisyCounter}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <TextBlock Classes="icon" Text="{ci:LI ChartColumn}" FontSize="13"/>
-                            <TextBlock Text="吵闹计数" FontSize="14" VerticalAlignment="Center"/>
+                            <TextBlock Text="显示吵闹计数" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </CheckBox>
+                    <TextBlock Text="计数已暂停，可在「教室音量与吵闹计数」中恢复。" FontSize="12" TextWrapping="Wrap"
+                               IsVisible="{Binding !RecordingEnabled}" Opacity="0.75"/>
                     <!-- 日期显示与其它大类同字号同图标，不再用灰色小字 -->
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI CalendarDays}" FontSize="13" VerticalAlignment="Center"/>
@@ -393,6 +396,70 @@
                     </Border>
 </Grid>
 
+                <Border x:Name="SectionScenes" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="8" Padding="14,12">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Text="场景模式" FontSize="17" FontWeight="Bold"/>
+                            <TextBlock Grid.Column="1" Text="{Binding CurrentSceneName}" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding BackgroundStatus}" TextWrapping="Wrap" FontSize="13" Opacity="0.8"/>
+                        <StackPanel Spacing="6" IsVisible="{Binding !SceneControlsLocked}">
+                            <WrapPanel>
+                                <Button Content="午休" Click="SelectScene" Tag="Nap" Margin="0,0,6,4"/>
+                                <Button Content="晚自习" Click="SelectScene" Tag="Study" Margin="0,0,6,4"/>
+                                <Button Content="恢复原设置" Click="SelectScene" Tag="Original" IsEnabled="{Binding SceneActive}" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <TextBlock Text="午休默认使用深色背景，调暗时钟，隐藏课程和日常提醒，音量阈值降低两成。晚自习默认开启课程、音量条和计数。"
+                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+                            <StackPanel IsVisible="{Binding SceneActive}" Spacing="4">
+                                <Grid ColumnDefinitions="Auto,*,48" ColumnSpacing="8">
+                                    <TextBlock Text="时钟亮度" FontSize="13" VerticalAlignment="Center"/>
+                                    <Slider x:Name="SceneBrightnessSlider" Grid.Column="1" Minimum="10" Maximum="100"
+                                            Value="{Binding ClockBrightness, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding ClockBrightnessText}" FontSize="13"
+                                               TextAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                                <WrapPanel>
+                                    <CheckBox Content="课程信息" Margin="0,0,12,0" FontSize="13" IsChecked="{Binding ShowCourseInfo, Mode=TwoWay}"/>
+                                    <CheckBox Content="计数和课堂统计" FontSize="13" IsChecked="{Binding RecordingEnabled, Mode=TwoWay}"/>
+                                </WrapPanel>
+                                <WrapPanel>
+                                    <CheckBox Content="自定义背景" FontSize="13" Margin="0,0,12,0" IsChecked="{Binding BackgroundEnabled, Mode=TwoWay}"/>
+                                    <Button Content="背景图片与外观" FontSize="13" Click="OpenAppearance"/>
+                                </WrapPanel>
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding GlassAvailable}">
+                                    <TextBlock Text="玻璃效果" VerticalAlignment="Center" FontSize="13"/>
+                                    <ComboBox Grid.Column="1" x:Name="SceneGlass" SelectedIndex="{Binding GlassModeIndex, Mode=TwoWay}"
+                                              FontSize="13" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="关闭"/>
+                                        <ComboBoxItem Content="{x:Static models:GlassModeNames.Translucent}"/>
+                                        <ComboBoxItem Content="{x:Static models:GlassModeNames.Frosted}"/>
+                                        <ComboBoxItem Content="{x:Static models:GlassModeNames.Liquid}"/>
+                                    </ComboBox>
+                                </Grid>
+                            </StackPanel>
+                            <TextBlock Text="保存当前设置" FontWeight="SemiBold" FontSize="14" Margin="0,4,0,0"/>
+                            <TextBlock Text="场景可随时调整。选择下方按钮保存当前配置，下次切换时沿用。两个场景共用一张背景图片。"
+                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+                            <WrapPanel>
+                                <Button Content="保存为午休" Click="SaveScene" Tag="Nap" Margin="0,0,6,4"/>
+                                <Button Content="保存为晚自习" Click="SaveScene" Tag="Study" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="SceneFeedback" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="可在 ClassIsland 自动化中按时切换场景。启用相关设置保护后，自动切换暂停。"
+                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
+                        </StackPanel>
+                        <WrapPanel IsVisible="{Binding SceneControlsLocked}">
+                            <TextBlock Text="相关设置已锁定" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <Button Content="解锁" Click="UnlockSettings_Click"/>
+                            <Button Content="用 CI 密码解锁" Tag="ci" IsVisible="{Binding CanUnlockViaCi}" Click="UnlockSettings_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
                 <!-- 目标课程 -->
                 <Border x:Name="SectionTriggerCourse" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -497,7 +564,10 @@
                     <TextBlock x:Name="CalibrationMessage" FontSize="13" TextWrapping="Wrap" IsVisible="False"/>
                     <ProgressBar x:Name="CalibrationProgress" Minimum="0" Maximum="20" Height="4" IsVisible="False"/>
                     <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly" IsVisible="{Binding #StatisticsText.IsVisible}">
-                        <TextBlock x:Name="StatisticsText" TextWrapping="NoWrap" FontSize="13" IsVisible="False"/>
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Name="StatisticsText" TextWrapping="NoWrap" FontSize="13" IsVisible="False"/>
+                            <views:LessonBreakdown x:Name="SettingsBands" IsVisible="False"/>
+                        </StackPanel>
                     </Viewbox>
                     <TextBlock IsVisible="{Binding IsRecordParamsLocked}" Text="请先在下方解锁记录参数，再进行环境校准。" FontSize="12" TextWrapping="Wrap"/>
                     <TextBlock Text="等级阈值 (RMS)（范围 0.001~1.000）" FontSize="12"
@@ -553,6 +623,7 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
+                    <CheckBox Content="启用计数和课堂统计" IsChecked="{Binding RecordingEnabled, Mode=TwoWay}" FontSize="14"/>
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                         <TextBlock Grid.Column="0" Text="计数算法" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
@@ -843,6 +914,13 @@
                             <ComboBoxItem Content="明亮"/>
                             <ComboBoxItem Content="黑暗"/>
                         </ComboBox>
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*,48" ColumnSpacing="8">
+                        <TextBlock Text="时钟亮度" FontSize="13" VerticalAlignment="Center"/>
+                        <Slider x:Name="ClockBrightnessSlider" Grid.Column="1" Minimum="10" Maximum="100"
+                                Value="{Binding ClockBrightness, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                        <TextBlock Grid.Column="2" Text="{Binding ClockBrightnessText}" FontSize="13"
+                                   TextAlignment="Right" VerticalAlignment="Center"/>
                     </Grid>
                     <!-- 半屏模式：教室推拉黑板会从一侧遮掉半个屏幕，先把画面收进看得见的那一条。
                          宽度按百分比而不是写死 50%：各校黑板推开的幅度不一样。 -->

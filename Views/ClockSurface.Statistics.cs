@@ -25,6 +25,7 @@ public partial class ClockSurface
             return;
         }
         LessonSummary.Text = lesson.Seconds > 0 ? lesson.Summary : "正在等待有效采样";
+        StatisticsBands.Update(lesson);
         var values = lesson.Trend();
         var points = new List<Point>();
         var width = Math.Max(0, TrendHost.Bounds.Width);

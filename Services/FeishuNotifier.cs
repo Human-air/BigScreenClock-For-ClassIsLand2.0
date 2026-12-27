@@ -122,7 +122,8 @@ public class FeishuNotifier
             ("有效采样", LessonVolume.Duration(lesson.Seconds)),
             ("计数", lesson.Counts),
             ("最长连续安静", LessonVolume.Duration(lesson.LongestQuiet)),
-            ("各档占比与时长", lesson.Distribution)
+            ("各档占比与时长", lesson.Distribution),
+            ("吵闹与嘈杂合计", lesson.HighVolume)
         };
         if (!string.IsNullOrWhiteSpace(_settings.DeviceName)) fields.Add(("设备", _settings.DeviceName));
         return SendInteractiveAsync(partial ? "课堂音量统计（提前退出）" : "课堂音量统计",

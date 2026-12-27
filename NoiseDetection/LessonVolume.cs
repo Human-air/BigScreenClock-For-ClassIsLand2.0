@@ -60,8 +60,10 @@ internal sealed class LessonVolume(DateTime start, string subject)
         return total >= 60 ? $"{total / 60} 分 {total % 60} 秒" : $"{total} 秒";
     }
 
+    internal double SecondsAt(int slot) => _levels[slot];
+    internal string HighVolume => $"{Duration(_levels[3] + _levels[4])}（{(_levels[3] + _levels[4]) / Math.Max(Seconds, 1e-9):P0}）";
     public string Counts => $"一般 {NormalCount} 次　吵闹 {NoisyCount} 次";
     public string Distribution => string.Join("\n", _levels.Select((value, i) =>
         $"{NoiseLevelDisplay.SlotNames[i]}　{value / Math.Max(Seconds, 1e-9):P0}　{Duration(value)}"));
-    public string Summary => $"{Subject}　{Start:HH:mm}\n有效采样 {Duration(Seconds)}\n最长连续安静 {Duration(LongestQuiet)}\n{Counts}\n{Distribution}";
+    public string Summary => $"{Subject}　{Start:HH:mm}\n有效采样 {Duration(Seconds)}\n最长连续安静 {Duration(LongestQuiet)}\n{Counts}";
 }

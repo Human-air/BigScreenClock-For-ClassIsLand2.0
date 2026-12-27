@@ -125,7 +125,7 @@
                      全屏时就是自然大小，一个像素都不缩。 -->
                 <Viewbox x:Name="ClockBox" HorizontalAlignment="Center" VerticalAlignment="Top"
                          Stretch="Uniform" StretchDirection="DownOnly">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Spacing="12">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Spacing="12" Opacity="{Binding ClockOpacity}">
                         <!-- 经典单行文字时钟（关闭翻页时钟时显示） -->
                         <TextBlock x:Name="ClockText" Text="{Binding CurrentTime}"
                                    FontSize="{Binding ClockFontSize}"
@@ -591,6 +591,9 @@
                         <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly">
                             <TextBlock x:Name="LessonSummary" TextWrapping="NoWrap" FontSize="14"
                                        Foreground="{Binding Chrome.PopupText}"/>
+                        </Viewbox>
+                        <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <views:LessonBreakdown x:Name="StatisticsBands" TextElement.Foreground="{Binding Chrome.PopupText}"/>
                         </Viewbox>
                         <Border Height="54" Background="{Binding Chrome.PopupBorder}" ClipToBounds="True" Padding="5">
                             <Canvas x:Name="TrendHost">

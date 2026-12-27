@@ -115,6 +115,9 @@ public class Plugin : PluginBase
         services.AddAction<Automation.MinimizeClockAction>();
         services.AddAction<Automation.OpenTimetableAction>();
         services.AddAction<Automation.CloseTimetableAction>();
+        services.AddAction<Automation.NapSceneAction>();
+        services.AddAction<Automation.StudySceneAction>();
+        services.AddAction<Automation.RestoreSceneAction>();
         services.AddTrigger<Automation.ClockOpenedTrigger>();
         services.AddTrigger<Automation.ClockClosedTrigger>();
         services.AddTrigger<Automation.NormalRecordedTrigger>();

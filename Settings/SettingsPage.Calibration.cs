@@ -141,8 +141,16 @@ public partial class SettingsPage
     private void ReadStatistics(object? sender, RoutedEventArgs e)
     {
         StatisticsText.IsVisible = !StatisticsText.IsVisible;
-        StatisticsText.Text = _clockViewModel?.Statistics is { } stats
-            ? (_clockViewModel.IsPreviousLesson ? "上次记录　" : "本节课　") + stats.Summary
-            : "暂无课堂记录。进入有课的时段后开始统计。";
+        if (_clockViewModel?.Statistics is { } stats)
+        {
+            StatisticsText.Text = (_clockViewModel.IsPreviousLesson ? "上次记录　" : "本节课　") + stats.Summary;
+            SettingsBands.Update(stats);
+            SettingsBands.IsVisible = true;
+        }
+        else
+        {
+            SettingsBands.IsVisible = false;
+            StatisticsText.Text = "暂无课堂记录。进入有课的时段后开始统计。";
+        }
     }
 }
