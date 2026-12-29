@@ -23,6 +23,7 @@ public sealed class BackdropImageSet : IDisposable
 
     /// <summary>构建失败的原因，供调用方写诊断日志；取消通过异常传播。</summary>
     public Exception? BuildError { get; private set; }
+    internal Exception? OpticsError { get; private set; }
 
     /// <summary>是按哪张图烘的（绝对路径）。</summary>
     public string Path { get; private init; } = "";
@@ -55,7 +56,7 @@ public sealed class BackdropImageSet : IDisposable
     public bool IsEmpty => Sharp is null;
 
     /// <summary>
-    /// 同步烘一套。后台执行，跨窗口串行。普通失败返回空结果并保留 BuildError，取消则抛出取消异常。
+    /// 同步烘一套。后台执行，跨窗口串行。解码失败返回空结果，玻璃处理失败保留清晰壁纸，取消则抛出取消异常。
     /// </summary>
     public static BackdropImageSet Build(string path, PixelSize pixels, int stretch, double blurRadius, bool wantBlur,
         CancellationToken cancellationToken = default, bool captureSamples = true)
@@ -100,7 +101,7 @@ public sealed class BackdropImageSet : IDisposable
             var opticalSize = OpticalSize(sharp.PixelSize);
             using var reduced = opticalSize == sharp.PixelSize
                 ? null
-                : sharp.CreateScaledBitmap(opticalSize, BitmapInterpolationMode.HighQuality);
+                : set._source.Scale(opticalSize);
             var optical = reduced ?? sharp;
             cancellationToken.ThrowIfCancellationRequested();
             if (captureSamples)
@@ -121,6 +122,12 @@ public sealed class BackdropImageSet : IDisposable
         {
             set.Dispose();
             throw;
+        }
+        catch (Exception ex) when (set._source is not null)
+        {
+            // 解码已经成功。光学采样或模糊失败时只释放玻璃资源，仍可绘制清晰底图。
+            set.ReleaseOptics(keepBlur: false);
+            set.OpticsError = ex;
         }
         catch (Exception ex)
         {

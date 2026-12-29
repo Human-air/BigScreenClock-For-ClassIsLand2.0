@@ -274,7 +274,8 @@ public sealed partial class BackdropLayer : Control
             wantBlur != (_builtWantBlur ?? false) ||
             stretch != _stretch ||
             (wantBlur && Math.Abs(blurRadius - _builtRadius) > 0.4) ||
-            (glassMode == (int)GlassMode.Liquid && _image?.Sharp is not null && _image.SharpPixels is null);
+            (glassMode == (int)GlassMode.Liquid && _image?.Sharp is not null && _image.SharpPixels is null
+                && (_image.OpticsError is null || glassMode != _glassMode));
 
         // 「背景明暗」也在里头：它是烘进折射图里的（采样时压的那层 veil 是算出来的），
         // 以前漏了这一项，拖明暗滑块时折射档玻璃里外会差一档亮度。
@@ -1077,6 +1078,7 @@ public sealed partial class BackdropLayer : Control
     private void TryStartBake()
     {
         if (!CanWork || _busy || _needsRebuild || _glassBusy || !_glassDirty) return;
+        if (_image?.OpticsError is not null) return;
         // 防抖计时器还在跑就等它：否则每次布局/渲染都从这里直接烘一遍，上面那个 120ms 防抖等于白搭
         if (_glassTimer is { IsEnabled: true }) return;
         // 按着滑块期间一次都不烘（松手才开新一轮）
@@ -1686,6 +1688,8 @@ public sealed partial class BackdropLayer : Control
     {
         _image?.Dispose();
         _image = set;
+        if (set.OpticsError is { } error)
+            BackgroundDiagnostics.Write("optics-error", $"pixels={pixels} decoder={set.Decoder} preview={_isPreview} wallpaperRetained=True", error);
         _builtPixel = pixels;
         _builtWantBlur = wantBlur;
         _builtPath = path;

@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using SkiaSharp;
 
 namespace EveningSelfStudyClock.Models;
 
@@ -58,7 +60,7 @@ internal sealed class WallpaperSource
             try
             {
                 token.ThrowIfCancellationRequested();
-                bitmap = larger.Image.CreateScaledBitmap(target, BitmapInterpolationMode.HighQuality);
+                bitmap = larger.Scale(target);
                 decoder = "preview";
             }
             finally { larger.Release(); }
@@ -72,6 +74,35 @@ internal sealed class WallpaperSource
             else _screen = new(result);
         }
         return result;
+    }
+
+    // WIC 输出的是预乘 BGRA 的 WriteableBitmap。Avalonia 11 的 Skia 后端
+    // 不支持对这种位图调用 CreateScaledBitmap。直接借用已锁定的像素，避免复制整张 4K 图。
+    internal Bitmap Scale(PixelSize target)
+    {
+        if (Image is not WriteableBitmap writable)
+            return Image.CreateScaledBitmap(target, BitmapInterpolationMode.HighQuality);
+
+        var scaled = new WriteableBitmap(target, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        try
+        {
+            using var input = writable.Lock();
+            using var output = scaled.Lock();
+            using var source = BorrowPixels(input);
+            using var destination = BorrowPixels(output);
+            if (!source.ScalePixels(destination, SKFilterQuality.High))
+                throw new InvalidOperationException("壁纸像素缩放失败");
+            return scaled;
+        }
+        catch
+        {
+            scaled.Dispose();
+            throw;
+        }
+
+        static SKPixmap BorrowPixels(ILockedFramebuffer frame)
+            => new(new SKImageInfo(frame.Size.Width, frame.Size.Height, SKColorType.Bgra8888, SKAlphaType.Premul),
+                frame.Address, frame.RowBytes);
     }
 
     internal void Release()

@@ -1,0 +1,77 @@
+name: 清理正式版之间的开发包
+
+on:
+  release:
+    types: [published, released]
+  # 用 GITHUB_TOKEN 发布时可能不会触发 release 事件，每天补查一次。
+  schedule:
+    - cron: '23 20 * * *'
+  # 手动运行仅预览，不删除任何内容。
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: cleanup-development-releases
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: github.event_name != 'release' || (!github.event.release.draft && !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    steps:
+      - name: 按正式版发布时间清理开发版和对应标签
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const repo = context.repo
+            const { repos, git, actions } = github.rest
+            const preview = context.eventName === 'workflow_dispatch'
+            const published = r => !r.draft && Number.isFinite(Date.parse(r.published_at))
+            const stable = r => published(r) && r.prerelease === false && /^v?\d+(?:\.\d+){3}$/.test(r.tag_name)
+            const development = r => published(r) && r.prerelease === true && /^v?\d+(?:\.\d+){4}$/.test(r.tag_name)
+            if (context.eventName === 'release' && !stable(context.payload.release)) return
+
+            // 不回溯清理启用规则之前就已结束的发布周期。
+            const { data: workflow } = await actions.getWorkflow({ ...repo, workflow_id: 'cleanup-development.yml' })
+            const enabledAt = Date.parse(workflow.created_at)
+            if (!Number.isFinite(enabledAt)) throw new Error('无法确定规则生效时间')
+            const list = () => github.paginate(repos.listReleases, { ...repo, per_page: 100 })
+            const releases = await list()
+            const time = r => Date.parse(r.published_at)
+            const versions = releases.filter(stable).sort((a, b) => time(a) - time(b))
+            const candidates = []
+            for (let i = 1; i < versions.length; ++i) {
+              const previous = versions[i - 1], current = versions[i]
+              if (time(current) <= enabledAt) continue
+              if (context.eventName === 'release' && current.id !== context.payload.release.id) continue
+              for (const r of releases) {
+                if (development(r) && time(previous) < time(r) && time(r) < time(current)) candidates.push(r)
+              }
+            }
+            core.info(`匹配 ${candidates.length} 个开发版，手动运行仅预览`)
+
+            async function readTag(tag) {
+              try {
+                const { data } = await git.getRef({ ...repo, ref: 'tags/' + tag })
+                return data.object.sha
+              } catch (e) {
+                if (e.status !== 404) throw e
+                return null
+              }
+            }
+            for (const r of candidates) {
+              const tag = r.tag_name
+              core.info(`${tag}  ${r.published_at}`)
+              if (preview || releases.some(other => other.id !== r.id && other.tag_name === tag)) continue
+              const sha = await readTag(tag)
+              const { data: current } = await repos.getRelease({ ...repo, release_id: r.id })
+              if (!development(current) || current.tag_name !== tag || time(current) !== time(r)) continue
+              await repos.deleteRelease({ ...repo, release_id: r.id })
+              // 仅删除刚清理的开发包所用的标签，跳过已移动或被新发布占用的标签。
+              if (!sha || (await list()).some(other => other.tag_name === tag)) continue
+              if (await readTag(tag) !== sha) continue
+              await git.deleteRef({ ...repo, ref: 'tags/' + tag })
+            }
