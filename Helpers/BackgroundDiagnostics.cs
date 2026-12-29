@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using EveningSelfStudyClock.Services;
 
 namespace EveningSelfStudyClock.Helpers;
 
@@ -72,13 +73,21 @@ public static class BackgroundDiagnostics
         catch { /* 磁盘诊断失败不能影响显示。 */ }
     }
 
-    internal static byte[] CreateArchive(string summary)
+    internal static byte[] CreateArchive(string summary, PerformanceSummary? performance = null)
     {
         using var output = new MemoryStream();
         using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
         {
             using (var writer = new StreamWriter(zip.CreateEntry("summary.txt").Open(), Encoding.UTF8))
                 writer.Write(summary);
+
+            if (performance != null)
+            {
+                using (var writer = new StreamWriter(zip.CreateEntry("performance-summary.txt").Open(), Encoding.UTF8))
+                    writer.Write(performance.Text);
+                using (var writer = new StreamWriter(zip.CreateEntry("performance.csv").Open(), Encoding.UTF8))
+                    writer.Write(performance.Csv);
+            }
 
             lock (FileGate)
             {

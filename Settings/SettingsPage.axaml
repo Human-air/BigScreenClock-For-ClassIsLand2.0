@@ -111,12 +111,25 @@
                                 <TextBlock Text="诊断中心" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
                                 <Button Grid.Column="1" x:Name="RefreshReport" Content="刷新" Click="RefreshReport_Click"/>
                             </Grid>
+                            <CheckBox x:Name="ShowPerformanceSwitch" IsChecked="{Binding ShowPerformanceOverlay, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsAppearanceEditable}">
+                                <TextBlock Text="在大屏显示性能监控浮层" FontSize="14"/>
+                            </CheckBox>
+                            <TextBlock Text="每秒显示界面帧率、CPU、内存、最长响应间隔及背景状态。帧率按界面动画回调统计。浮层与本地记录可分别开启。"
+                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                            <StackPanel x:Name="TrialControls" IsVisible="False" Spacing="5" Margin="0,6,0,8">
+                                <TextBlock Text="性能测试" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="每分钟在本机保存一条记录，最小化或退出大屏时停止。"
+                                           TextWrapping="Wrap" FontSize="12" Opacity="0.8"/>
+                                <Button Content="{Binding ButtonText}" Click="ToggleTrial_Click"/>
+                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            </StackPanel>
                             <TextBlock x:Name="DiagnosticsTime" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
                             <WrapPanel IsEnabled="{Binding IsAppearanceEditable}">
                                 <Button Content="复制摘要" Click="CopyReport_Click" Margin="0,0,6,4"/>
                                 <Button Content="导出诊断包" Click="ExportDiagnostics_Click" Margin="0,0,0,4"/>
                             </WrapPanel>
-                            <TextBlock Text="诊断包包含运行摘要和近期插件日志，仅保存到本地。请在反馈问题前检查内容。"
+                            <TextBlock Text="诊断包包含运行摘要、近期插件日志和本次或最近一次性能测试的摘要与逐分钟记录。仅保存到本机，分享前请检查内容。"
                                        FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
                             <TextBlock IsVisible="{Binding IsAppearanceLocked}" Text="复制或导出前，请先解锁外观与布局。"
                                        TextWrapping="Wrap" FontSize="12"/>

@@ -1799,20 +1799,20 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// 课程信息行末尾的「时间点附加信息」，格式与 CI 主界面完全一致（见 <see cref="CiTimePointFormat"/>）：
-    /// 默认「时间点持续时间」只显示一组起止时刻；
+    /// 起止时刻跟随行内的课程名，课间预告显示下一节课的起止时刻。
     /// 其余类型按 CI 的写法显示一个（如「4m/1h30m」「-1h25m」「6%」「-1:24:51」）。
-    /// 快下课时 CI 会把附加信息换成倒计时，这里照做。
+    /// 进度、剩余时间和临近打铃的倒计时仍跟随 CI 当前时段。
     /// </summary>
-    private (string Text, string WidthSample) FormatTimePointExtra(TimeSlot? slot, TimeSpan now)
+    private (string Text, string WidthSample) FormatTimePointExtra(TimeSlot? current, TimeSlot? lesson, TimeSpan now)
     {
-        if (!_showTimePointExtra || slot is null) return ("", "");
+        if (!_showTimePointExtra || current is null || lesson is null) return ("", "");
 
-        var total = (long)Math.Floor(Math.Max(0, (slot.End - slot.Start).TotalSeconds));
-        var elapsed = Math.Max(0, (long)(now - slot.Start).TotalSeconds);
-        var left = Math.Max(0, (long)(slot.End - now).TotalSeconds);
+        var total = (long)Math.Floor(Math.Max(0, (current.End - current.Start).TotalSeconds));
+        var elapsed = Math.Max(0, (long)(now - current.Start).TotalSeconds);
+        var left = Math.Max(0, (long)(current.End - now).TotalSeconds);
 
         var offset = _settings.ShowBellTime ? TimeSpan.FromSeconds(_timeOffsetSeconds) : TimeSpan.Zero;
-        var range = CiTimePointFormat.Range(slot.Start - offset, slot.End - offset,
+        var range = CiTimePointFormat.Range(lesson.Start - offset, lesson.End - offset,
             _settings.ShowBellTime && _timeOffsetSeconds % 60 != 0);
         return CiTimePointFormat.SelectDisplay(_timePointExtraType, range, elapsed, left, total,
             _countdownEnabled, _countdownSeconds, _extraInfo4ShowSeconds, _nonExactCountdown);
@@ -2460,34 +2460,31 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         EnsureScheduleDate(now);
         var time = now.TimeOfDay;
         var current = _today.Current(now);
-        TimeSlot? nextClass = null;
-
-        for (int i = 0; i < _todaySlots.Count; i++)
+        _hasCurrentLesson = current is { IsClass: true } && !string.IsNullOrWhiteSpace(current.SubjectName);
+        var lesson = _hasCurrentLesson ? current : null;
+        if (current is { IsClass: false })
         {
-            var s = _todaySlots[i];
-            if (ReferenceEquals(s, current))
+            // 按课表顺序找课间后的第一节有效课，同名连堂也取对应的课位。
+            var afterBreak = false;
+            foreach (var slot in _todaySlots)
             {
-                for (int j = i + 1; j < _todaySlots.Count; j++)
+                if (!afterBreak)
+                    afterBreak = ReferenceEquals(slot, current);
+                else if (slot.IsClass && !string.IsNullOrWhiteSpace(slot.SubjectName))
                 {
-                    if (_todaySlots[j].IsClass && !string.IsNullOrEmpty(_todaySlots[j].SubjectName))
-                    { nextClass = _todaySlots[j]; break; }
+                    lesson = slot;
+                    break;
                 }
-                break;
             }
         }
 
-        // 当前课以 CI 虚拟时间的有效课位为准。放学后可能没有课间事件，上一节课名仍保留。
-        _hasCurrentLesson = current is { IsClass: true } && !string.IsNullOrWhiteSpace(current.SubjectName);
-        CourseInfoText = _hasCurrentLesson
-            ? $"当前课程为 {current!.SubjectName}"
-            : current is { IsClass: false } && nextClass is not null
-                ? $"下节课程为 {nextClass.SubjectName}"
-                : "";
-        var (extra, width) = FormatTimePointExtra(CourseInfoText.Length == 0 ? null : current, time);
+        CourseInfoText = lesson is null ? "" : _hasCurrentLesson
+            ? $"当前课程为 {lesson.SubjectName}"
+            : $"下节课程为 {lesson.SubjectName}";
+        var (extra, width) = FormatTimePointExtra(current, lesson, time);
         SetCourseTime(extra, width);
 
         // 进度条：上课槽或课间槽都显示「当前时间状态」的进行进度。
-        // time 与课程定位是同一时刻（NowVirtual），current 是同一时段槽 → 时间显示与进度天然一致。
         if (current != null)
         {
             CourseProgress = ProgressCalculator.Calc(time, current.Start, current.End);

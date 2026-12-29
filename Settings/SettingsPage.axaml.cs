@@ -317,6 +317,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PluginSettings.ShowPerformanceOverlay)) OnPropertyChanged(nameof(ShowPerformanceOverlay));
         if (e.PropertyName == nameof(PluginSettings.Scenes)) RefreshSceneControls();
         if (e.PropertyName is nameof(PluginSettings.BackgroundEnabled) or nameof(PluginSettings.BackgroundImageFile))
         {
@@ -874,13 +875,15 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             {
                 if (IsAppearanceLocked) return;
                 var report = await ReadReportAsync();
-                var bytes = await Task.Run(() => BackgroundDiagnostics.CreateArchive(report.Summary()));
+                var (bytes, count) = await BuildDiagnosticsArchiveAsync(report.Summary());
                 if (IsAppearanceLocked) return;
                 await using var output = await file.OpenWriteAsync();
                 if (output.CanSeek) output.SetLength(0);
                 await output.WriteAsync(bytes);
                 await output.FlushAsync();
-                DiagnosticsExportStatus.Text = $"已保存 {file.Name}";
+                DiagnosticsExportStatus.Text = count > 0
+                    ? $"已保存 {file.Name}，含 {count} 条性能记录"
+                    : $"已保存 {file.Name}，未找到完整的性能记录";
             }
         }
         catch (Exception ex)

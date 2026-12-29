@@ -42,7 +42,7 @@ public partial class ClockSurface
             target.MoveDelta = delta * (1 - progress);
             shift.X = target.MoveDelta.X;
             shift.Y = target.MoveDelta.Y;
-            Backdrop.InvalidateVisual();
+            Backdrop.RedrawGlass(target);
         }, StopCourseMotion);
     }
 
@@ -53,9 +53,12 @@ public partial class ClockSurface
         _courseMove.Stop();
         CourseInfoBox.RenderTransform = null;
         foreach (var target in Backdrop.GlassTargets)
-            if (target.Visual == CourseInfoBox) target.MoveDelta = default;
+            if (target.Visual == CourseInfoBox)
+            {
+                target.MoveDelta = default;
+                Backdrop.RedrawGlass(target);
+            }
         Backdrop.PrepareTransitionGlass(false);
-        Backdrop.InvalidateVisual();
     }
     private readonly Dictionary<GlassTarget, VisualTween> _resizing = new();
 
@@ -115,9 +118,9 @@ public partial class ClockSurface
             target.ResizeDelta = default;
             if (target.Visual.Opacity > 0) target.Visual.Opacity = 1;
             target.Visual.RenderTransform = null;
+            Backdrop.RedrawGlass(target);
         }
         _resizing.Clear();
-        Backdrop.InvalidateVisual();
     }
 
     private void AnimateComponent(GlassTarget target, Control control, SizeChangedEventArgs e)
@@ -152,7 +155,7 @@ public partial class ClockSurface
             scale.ScaleY = 1 + Math.Clamp(dy / size.Height, -.08, .08) * (1 - t);
             // 先淡再恢复，避免每次尺寸变化的第一帧突然变暗。
             control.Opacity = 1 - 1.25 * t * (1 - t);
-            if (Backdrop.EffectiveGlassMode != Models.GlassMode.Off) Backdrop.InvalidateVisual();
+            if (Backdrop.EffectiveGlassMode != Models.GlassMode.Off) Backdrop.RedrawGlass(target);
         }, () =>
         {
             _resizing.Remove(target);

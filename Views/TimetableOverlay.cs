@@ -28,6 +28,7 @@ public sealed class TimetableOverlay : Panel
     private readonly Border _pickerBody = new() { CornerRadius = new CornerRadius(12), Padding = new Thickness(10) };
     private ClockBrushes _chrome = Dark;
     private readonly VisualTween _reveal = new();
+    internal bool RevealRunning => _reveal.Running;
     private readonly TranslateTransform _slide = new();
     internal bool IsOpen { get; private set; }
     private readonly Border _detailBody = new() { CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9) };

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using EveningSelfStudyClock.Helpers;
+using EveningSelfStudyClock.Services;
 
 namespace EveningSelfStudyClock.Settings;
 
@@ -8,6 +9,36 @@ public partial class SettingsPage
 {
     private const string DiagnosticsCategory = "诊断中心";
     private int _reportRequest;
+
+    public bool ShowPerformanceOverlay
+    {
+        get => _settings.ShowPerformanceOverlay;
+        set => _settings.ShowPerformanceOverlay = value;
+    }
+    private Action? _toggleTrial;
+
+    internal void ConnectTrial(Services.PerformanceTrial trial, Action toggle)
+    {
+        TrialControls.DataContext = trial;
+        TrialControls.IsVisible = true;
+        _toggleTrial = toggle;
+    }
+
+    private void ToggleTrial_Click(object? sender, RoutedEventArgs e) => _toggleTrial?.Invoke();
+
+    private async Task<(byte[] Bytes, int Count)> BuildDiagnosticsArchiveAsync(string summary)
+    {
+        var trial = TrialControls.DataContext as PerformanceTrial;
+        var run = trial?.RunForExport;
+        var folder = Plugin.ConfigFolder;
+        // 刚停止测试时，最后一分钟可能还在写入。先等这一条落盘，再读取同一份数据生成摘要和明细。
+        if (trial != null) await trial.PendingWrite;
+        return await Task.Run(() =>
+        {
+            var performance = PerformanceSummary.Read(folder, run);
+            return (BackgroundDiagnostics.CreateArchive(summary, performance), performance?.Count ?? 0);
+        });
+    }
 
     private void OpenDiagnostics(object? sender, RoutedEventArgs e) => Navigate(DiagnosticsCategory);
     private void RefreshReport_Click(object? sender, RoutedEventArgs e) => RefreshDiagnostics();

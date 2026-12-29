@@ -108,11 +108,11 @@
                                TextWrapping="NoWrap" VerticalAlignment="Center"/>
                 </ScrollViewer>
                 <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding CurrentDate}" FontSize="22" Foreground="{Binding Chrome.TextMuted}"
+                    <TextBlock Text="{Binding CurrentDate}" FontSize="22" Foreground="{Binding FontColor}"
                                HorizontalAlignment="Right" IsVisible="{Binding ShowGregorianDate}"
                                PointerPressed="DateText_PointerPressed"/>
                     <!-- 农历行：只有显示模式包含农历时出现，永远在公历下面 -->
-                    <TextBlock Text="{Binding LunarDateText}" FontSize="18" Foreground="{Binding Chrome.TextMuted}"
+                    <TextBlock Text="{Binding LunarDateText}" FontSize="18" Foreground="{Binding FontColor}"
                                HorizontalAlignment="Right" IsVisible="{Binding ShowLunarDate}" Margin="0,2,0,0"
                                PointerPressed="DateText_PointerPressed"/>
                 </StackPanel>
@@ -575,6 +575,35 @@
         <Viewbox Grid.Row="0" x:Name="DevelopmentNote" IsVisible="False" IsHitTestVisible="False"
                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20,0,40,3" StretchDirection="DownOnly">
             <TextBlock x:Name="DevelopmentText" Foreground="{Binding Chrome.TextPrimary}" Opacity="0.78" FontSize="12"/>
+        </Viewbox>
+        <Viewbox x:Name="PerformanceOverlay" Grid.Row="0" IsVisible="False" IsHitTestVisible="False"
+                 StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14,90,24,0">
+            <Border Background="#CF101315" CornerRadius="6" Padding="12,9">
+                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto"
+                      Width="204" ColumnSpacing="12" TextElement.FontSize="13" TextElement.Foreground="White">
+                    <TextBlock Grid.Row="0" Text="界面帧率" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudFps" Grid.Row="0" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                    <TextBlock Grid.Row="1" Text="CPU" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudCpu" Grid.Row="1" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                    <TextBlock Grid.Row="2" Text="内存" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudMemory" Grid.Row="2" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                    <TextBlock Grid.Row="3" Text="最长间隔" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudDelay" Grid.Row="3" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                    <TextBlock Grid.Row="4" Text="背景" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudBackground" Grid.Row="4" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                    <TextBlock x:Name="HudGlassLabel" Grid.Row="5" Text="玻璃" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudGlass" Grid.Row="5" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                    <TextBlock x:Name="HudCacheLabel" Grid.Row="6" Text="光学缓存" Foreground="#A4E980" Margin="0,2"/>
+                    <TextBlock x:Name="HudCache" Grid.Row="6" Grid.Column="1" Text="—" Margin="0,2"
+                               TextAlignment="Right" TextTrimming="CharacterEllipsis" FontFeatures="tnum"/>
+                </Grid>
+            </Border>
         </Viewbox>
         <Grid Grid.RowSpan="2" x:Name="StatisticsOverlay" IsVisible="False">
             <Border Background="Transparent" PointerPressed="DismissStatistics"/>

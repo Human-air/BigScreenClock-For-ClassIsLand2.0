@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using EveningSelfStudyClock.Helpers;
 using EveningSelfStudyClock.Models;
 using EveningSelfStudyClock.Settings;
+using EveningSelfStudyClock.Services;
 using EveningSelfStudyClock.ViewModels;
 
 namespace EveningSelfStudyClock.Views;
@@ -136,6 +137,8 @@ public partial class ClockSurface : UserControl
 
     public void SuspendVisualWork()
     {
+        _trial?.Stop();
+        SetPerformanceOverlay(false);
         _frameDropTimer?.Stop();
         if (_frameDropTimer is not null) _frameDropTimer.Tick -= OnFrameTick;
         _frameDropTimer = null;
@@ -190,6 +193,7 @@ public partial class ClockSurface : UserControl
         _frameDropTimer.Tick += OnFrameTick;
         _lastFrameTickMs = Environment.TickCount64;
         _frameDropTimer.Start();
+        SetPerformanceOverlay(Plugin.Settings?.ShowPerformanceOverlay == true);
     }
 
     private bool IsLiveClock => !IsPreview && IsEffectivelyVisible &&
@@ -210,6 +214,19 @@ public partial class ClockSurface : UserControl
         var nowMs = Environment.TickCount64;
         var gapMs = nowMs - _lastFrameTickMs;
         _lastFrameTickMs = nowMs;
+        if (PerformanceOverlay.IsVisible) SamplePerformance(nowMs, gapMs);
+        if (_trial is { Running: true } trial && Plugin.Settings is { } options)
+        {
+            var motion = _movingCi || _movingCourse || _resizing.Count != 0 || _regionFade.Running ||
+                _quickMotion.Running || _alertReveal.Running || Timetable.RevealRunning || options.AdjustingLayout;
+            if (trial.Observe(nowMs, motion, _frameMeter.Frames))
+            {
+                var display = Backdrop.ReadDiagnostics();
+                trial.Report(nowMs, display, Backdrop.BackgroundBuilds,
+                    PixelSize.FromSize(Backdrop.Bounds.Size, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1),
+                    options.DisplayRegion, options.BackgroundEnabled && display.Ready, options.GlassMode, _frameMeter.Frames);
+            }
+        }
 
         if (!IsLiveClock || Plugin.Settings is not { } settings || settings.AdjustingLayout)
         {
@@ -410,6 +427,11 @@ public partial class ClockSurface : UserControl
 
     private void OnPluginSettingsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(PluginSettings.ShowPerformanceOverlay))
+        {
+            SetPerformanceOverlay(IsLiveClock && Plugin.Settings?.ShowPerformanceOverlay == true);
+            return;
+        }
         if (e.PropertyName == nameof(PluginSettings.ActiveScene))
         {
             if (Plugin.Settings?.RecordingEnabled == false) CloseStatistics();
@@ -514,7 +536,7 @@ public partial class ClockSurface : UserControl
                 new() { Visual = ReminderPanel },
             };
 
-            // 位置和尺寸统一在布局完成后逐块比较；可见性变化也主动通知背景。
+            // 布局结束时统一比较位置、尺寸和显隐。透明度跨过零时单独刷新。
             foreach (var target in Backdrop.GlassTargets)
             {
                 var component = (Control)target.Visual;
@@ -536,8 +558,13 @@ public partial class ClockSurface : UserControl
 
     private void OnGlassTargetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (e.Property == Visual.IsVisibleProperty)
-            Backdrop.InvalidateGlass();
+        if (e.Property == Visual.OpacityProperty &&
+            e.OldValue is double previous && e.NewValue is double current &&
+            (previous == 0) != (current == 0))
+        {
+            foreach (var target in Backdrop.GlassTargets)
+                if (ReferenceEquals(target.Visual, sender)) Backdrop.RedrawGlass(target);
+        }
     }
 
     private void OnClockViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -1173,7 +1200,7 @@ public partial class ClockSurface : UserControl
             var opacity = start + ((show ? 1 : 0) - start) * t;
             AlertDetailText.Opacity = opacity;
             if (_alertGlass != null) _alertGlass.RevealOpacity = opacity;
-            if (Backdrop.EffectiveGlassMode != GlassMode.Off) Backdrop.InvalidateVisual();
+            if (Backdrop.EffectiveGlassMode != GlassMode.Off) Backdrop.RedrawGlass(_alertGlass);
         }
         void Finish()
         {
@@ -1500,9 +1527,17 @@ public partial class ClockSurface : UserControl
     // 内容不另做一套——塞一份 SettingsPage（Embedded 模式，右栏预览藏掉），
     // 设置项的读写、滑块拖动标记、位置限位全跟 CI 设置窗口里那页一模一样。
 
+    private PerformanceTrial? _trial;
+
+    private void ToggleTrial()
+    {
+        _trial?.Toggle(Environment.TickCount64, Backdrop.ReadDiagnostics(), Backdrop.BackgroundBuilds, _frameMeter.Frames);
+    }
+
     private readonly VisualTween _quickMotion = new();
     private readonly TranslateTransform _quickSlide = new();
     private bool _quickClosing;
+    private double _quickProgress;
     private SettingsPage? _quickSettings;
     private double _quickSettingsScrollPosition;
     private string? _quickSettingsCategory;
@@ -1523,12 +1558,22 @@ public partial class ClockSurface : UserControl
         if (_quickSettings is not null || IsPreview) return;
 
         var page = new SettingsPage(embedded: true);
+        if (PluginVersion.Development && IsLiveClock)
+        {
+            _trial ??= new PerformanceTrial(() => IsLiveClock, running =>
+            {
+                UpdateFrameSource();
+                DevelopmentText.Text = (running ? "性能测试中  ·  " : "") +
+                    $"开发版 {PluginVersion.Current}  ·  不代表正式版品质";
+            });
+            page.ConnectTrial(_trial, ToggleTrial);
+        }
         page.Navigate(_quickSettingsCategory);
         _quickSettings = page;
         page.Loaded += RestoreQuickSettingsScroll;
         QuickSettingsHost.Children.Add(page);
         QuickSettingsCard.RenderTransform = _quickSlide;
-        QuickSettingsOverlay.Opacity = 0;
+        _quickProgress = 0;
         QuickSettingsOverlay.IsVisible = true;
         ApplyQuickSettingsAppearance();
         AnimateQuickSettings(true);
@@ -1559,12 +1604,13 @@ public partial class ClockSurface : UserControl
     {
         _quickClosing = !show;
         QuickSettingsCard.IsHitTestVisible = show;
-        var start = QuickSettingsOverlay.Opacity;
+        var start = _quickProgress;
         var end = show ? 1d : 0d;
         _quickMotion.Start(QuickSettingsOverlay, 360, t =>
         {
             var progress = start + (end - start) * t;
-            QuickSettingsOverlay.Opacity = progress;
+            _quickProgress = progress;
+            UpdateQuickSettingsOpacity();
             _quickSlide.X = (QuickSettingsCard.HorizontalAlignment == Avalonia.Layout.HorizontalAlignment.Left ? -24 : 24)
                 * (1 - progress);
         }, show ? null : RemoveQuickSettings);
@@ -1629,9 +1675,11 @@ public partial class ClockSurface : UserControl
         if (_quickSettings is null) return;
 
         // 拖动时把遮罩和面板减淡，便于查看后面的布局。
-        var adjusting = Plugin.Settings?.AdjustingLayout == true;
-        QuickSettingsCard.Opacity = adjusting ? 0.35 : 1.0;
-        QuickSettingsVeil.Opacity = adjusting ? 0.35 : 1.0;
+        var dim = Plugin.Settings?.AdjustingLayout == true ? .35 : 1;
+        QuickSettingsCard.Opacity = dim * _quickProgress;
+        // 自定义壁纸只在面板开始展开和最后收起时改变整屏遮罩，其余帧只动卡片。
+        var veil = Backdrop.HasWallpaper ? Math.Min(1, _quickProgress * 4) : _quickProgress;
+        if (QuickSettingsVeil.Opacity != dim * veil) QuickSettingsVeil.Opacity = dim * veil;
     }
 
     /// <summary>点遮罩空白处关；点在面板（或面板里的控件）上不关。</summary>

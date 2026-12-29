@@ -166,8 +166,8 @@ public partial class ClockSurface
                 shift.Y = dy * (1 - t);
                 target.MoveDelta = new Vector(0, shift.Y);
                 target.Visual.Opacity = 1 - t * (1 - t);
+                Backdrop.RedrawGlass(target);
             }
-            Backdrop.InvalidateVisual();
         }, StopCiMotion);
     }
 
@@ -188,9 +188,9 @@ public partial class ClockSurface
             target.MoveDelta = default;
             target.Visual.RenderTransform = null;
             target.Visual.Opacity = 1;
+            Backdrop.RedrawGlass(target);
         }
         _ciShifts.Clear();
         Backdrop.PrepareTransitionGlass(false);
-        Backdrop.InvalidateVisual();
     }
 }

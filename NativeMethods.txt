@@ -17,3 +17,8 @@ IMFSensorProcessActivity
 IMFSensorActivitiesReportCallback
 MFSensorDeviceMode
 CoTaskMemFree
+
+// 大图按需解码（Windows Imaging Component）
+IWICImagingFactory
+CLSID_WICImagingFactory
+GUID_WICPixelFormat32bppPBGRA

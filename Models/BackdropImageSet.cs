@@ -43,7 +43,9 @@ public sealed class BackdropImageSet : IDisposable
     public long OpticalBytes => 4L * ((SharpPixels?.LongLength ?? 0) + (BlurPixels?.LongLength ?? 0) +
         (Blur is { } blur ? (long)blur.PixelSize.Width * blur.PixelSize.Height : 0));
 
-    public Bitmap? Sharp { get; private set; }
+    private WallpaperSource? _source;
+    public Bitmap? Sharp => _source?.Image;
+    internal string Decoder { get; private set; } = "none";
     public WriteableBitmap? Blur { get; private set; }
     public uint[]? SharpPixels { get; private set; }
     public PixelSize SharpPixelsSize { get; private set; }
@@ -57,6 +59,10 @@ public sealed class BackdropImageSet : IDisposable
     /// </summary>
     public static BackdropImageSet Build(string path, PixelSize pixels, int stretch, double blurRadius, bool wantBlur,
         CancellationToken cancellationToken = default, bool captureSamples = true)
+        => Build(path, pixels, stretch, blurRadius, wantBlur, cancellationToken, captureSamples, preview: false);
+
+    internal static BackdropImageSet Build(string path, PixelSize pixels, int stretch, double blurRadius,
+        bool wantBlur, CancellationToken cancellationToken, bool captureSamples, bool preview)
     {
         var set = new BackdropImageSet
         {
@@ -82,19 +88,20 @@ public sealed class BackdropImageSet : IDisposable
             var native = ImageHeader.ReadSize(path) ?? pixels;
             set.SourceSize = native;
             var decode = BackgroundImageMap.DecodeSize(native, pixels, stretch);
-            using var stream = File.OpenRead(path);
-            set.Sharp = Bitmap.DecodeToWidth(stream, decode.Width, BitmapInterpolationMode.HighQuality);
+            set._source = WallpaperSource.Acquire(path, native, decode, preview, cancellationToken, out var decoder);
+            set.Decoder = decoder;
+            var sharp = set._source.Image;
             cancellationToken.ThrowIfCancellationRequested();
 
             if (!wantBlur && !captureSamples) return set;
 
             // Clear background rendering keeps the requested resolution. Refraction and blur
             // need smooth optical samples, not another full 4K copy for every retained buffer.
-            var opticalSize = OpticalSize(set.Sharp.PixelSize);
-            using var reduced = opticalSize == set.Sharp.PixelSize
+            var opticalSize = OpticalSize(sharp.PixelSize);
+            using var reduced = opticalSize == sharp.PixelSize
                 ? null
-                : set.Sharp.CreateScaledBitmap(opticalSize, BitmapInterpolationMode.HighQuality);
-            var optical = reduced ?? set.Sharp;
+                : sharp.CreateScaledBitmap(opticalSize, BitmapInterpolationMode.HighQuality);
+            var optical = reduced ?? sharp;
             cancellationToken.ThrowIfCancellationRequested();
             if (captureSamples)
             {
@@ -151,6 +158,23 @@ public sealed class BackdropImageSet : IDisposable
         return WithinTolerance(Pixel, pixels);
     }
 
+    // 全屏与半屏常常只是横向裁切。映射比例没变时沿用现有底图，
+    // 不留第二套缓存。限制在一张 4K 清晰图内，缩放或模糊半径变化仍正常重建。
+    internal bool CanCropTo(PixelSize viewport, int stretch, double radius, bool blur, bool samples)
+    {
+        if (Sharp == null || stretch != Stretch || stretch != (int)BackgroundImageStretch.FillCrop
+            || viewport.Height != Pixel.Height || viewport.Height <= 0 || viewport.Width <= 0
+            || WantBlur != blur || (blur && (Blur == null || Math.Abs(radius - BlurRadius) > .4))
+            || samples != (SharpPixels != null) || (samples && blur && BlurPixels == null)) return false;
+        var image = Sharp.PixelSize;
+        // 6688 × 3764 等非标准比例壁纸缩到 4K 会多出一两行，按取整误差放宽。
+        if ((long)image.Width * image.Height > 3842L * 2162) return false;
+        var need = BackgroundImageMap.DecodeSize(SourceSize, viewport, stretch);
+        if (image.Width + 1 < need.Width || image.Height + 1 < need.Height) return false;
+        // 两种视口都按图片高度铺满，只有可见范围改变。
+        return (long)Math.Max(viewport.Width, Pixel.Width) * image.Height <= (long)(viewport.Height + 2) * image.Width;
+    }
+
     private static bool WithinTolerance(PixelSize built, PixelSize wanted)
     {
         if (built.Width <= 0 || built.Height <= 0) return false;
@@ -171,9 +195,8 @@ public sealed class BackdropImageSet : IDisposable
 
     public void Dispose()
     {
-        var sharp = Sharp;
-        Sharp = null;
-        try { sharp?.Dispose(); }
+        var source = Interlocked.Exchange(ref _source, null);
+        try { source?.Release(); }
         finally { ReleaseOptics(keepBlur: false); }
     }
 

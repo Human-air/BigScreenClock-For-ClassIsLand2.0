@@ -42,18 +42,10 @@ public sealed class GlassTarget
 /// <summary>
 /// 背景层：铺自定义背景图 + 明暗遮罩，并在各组件底下垫一块玻璃底。
 ///
-/// 为什么是一整层而不是给每个组件套一个 Border：
-/// 「磨砂」档要在玻璃里透出背后那块**模糊后**的画面。模糊底图是由清晰图整张烘出来的，
-/// 玻璃只是按自己的位置从上面裁一块。裁的位置和底下那张清晰背景图必须用同一套映射算，
-/// 一丁点不一致就会「玻璃里的画面和玻璃外的对不上」——那是这个效果最致命的破绽。
-/// 让同一个 Render 里、用同一份 <see cref="BackgroundImageMap"/> 画清晰图和裁玻璃，
-/// 对齐就是结构上成立的，不靠调参数凑。
-///
-/// 另一个好处：玻璃层完全不参与布局。组件的 Margin / 实测尺寸一个字节都没动，
-/// 所以 <c>FullScreenClockWindow.ApplyBodyPositions()</c> 那套靠实测高度算位置的逻辑、
-/// 以及往设置里写回百分比的那套限位，全都不受影响。
+/// 壁纸和玻璃共用同一套坐标映射。壁纸保留在父层，每块玻璃有独立的绘制区域。
+/// 玻璃不改变目标控件的布局，也不另外分配整屏位图。
 /// </summary>
-public sealed class BackdropLayer : Control
+public sealed partial class BackdropLayer : Control
 {
     private string _imagePath = "";
     private int _stretch;
@@ -77,6 +69,7 @@ public sealed class BackdropLayer : Control
 
     private ClockBrushes _chrome = ClockBrushes.From(ClockTheme.Dark);
     private IBrush _glassFill = Brushes.Transparent;
+    private IPen? _outlinePen;
     private IPen _glassPen = new Pen(Brushes.Transparent, 1);
     private BoxShadows _glassShadows;
     private IBrush _themeBgBrush = Brushes.Black;   // 留白处的底色
@@ -119,7 +112,14 @@ public sealed class BackdropLayer : Control
     private void BlendFrame(TimeSpan _)
     {
         _blendQueued = false;
-        if (CanWork) InvalidateVisual();
+        if (!CanWork) return;
+        var now = _glassClock.ElapsedMilliseconds;
+        foreach (var panel in _panels)
+        {
+            if (panel.BlendEnd == 0) continue;
+            if (panel.BlendEnd <= now) panel.BlendEnd = 0;
+            RedrawGlass(panel.Target);
+        }
     }
     private string _builtPath = "";  // 手上这张底图是按哪个输入烘出来的：换了输入才重烘
     private double _builtRadius = -1;
@@ -156,7 +156,22 @@ public sealed class BackdropLayer : Control
     private double RenderScale => TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
 
     /// <summary>要垫玻璃的组件清单（窗口那边填）。</summary>
-    public IReadOnlyList<GlassTarget> GlassTargets { get; set; } = Array.Empty<GlassTarget>();
+    public IReadOnlyList<GlassTarget> GlassTargets
+    {
+        get => _targets;
+        set
+        {
+            if (ReferenceEquals(_targets, value)) return;
+            _targets = value;
+            VisualChildren.Clear();
+            // 先画所有底，再画边缘，保持原本重叠区域的顺序。
+            foreach (var target in value) VisualChildren.Add(new GlassVisual(this, target, false));
+            foreach (var target in value) VisualChildren.Add(new GlassVisual(this, target, true));
+            InvalidateMeasure();
+            InvalidateGlass();
+        }
+    }
+    private IReadOnlyList<GlassTarget> _targets = Array.Empty<GlassTarget>();
 
     /// <summary>整层圆角（设置页预览那块圆角卡片用；大屏是全屏，保持 0）。</summary>
     public CornerRadius CornerRadius { get; set; }
@@ -192,6 +207,7 @@ public sealed class BackdropLayer : Control
         RebuildBrushes();
         _contentVersion++;
         MarkGlassDirty();
+        RedrawGlass();
         InvalidateVisual();
         NotifyBackdropChanged();
     }
@@ -217,7 +233,8 @@ public sealed class BackdropLayer : Control
         }
         glassMode = IsAutomaticFallback ? (int)_quality.Mode : glassMode;
 
-        if (_adjusting != adjusting)
+        var dragChanged = _adjusting != adjusting;
+        if (dragChanged)
         {
             _adjusting = adjusting;
 
@@ -268,6 +285,7 @@ public sealed class BackdropLayer : Control
                       || Math.Abs(dim - _dim) > 0.01
                       || stretch != _stretch;
 
+        if (!rebuild && !restyle && !dragChanged && imagePath == _imagePath) return;
         _imagePath = imagePath;
         _stretch = stretch;
         _dim = dim;
@@ -291,6 +309,7 @@ public sealed class BackdropLayer : Control
             MarkGlassDirty();
         }
         if (rebuild) RequestRebuild();
+        RedrawGlass();
         InvalidateVisual();
         NotifyBackdropChanged();
     }
@@ -320,6 +339,7 @@ public sealed class BackdropLayer : Control
         EffectiveGlassMode, _quality.Reduced, _image?.OpticalBytes ?? 0,
         _glassBatchesStarted, _glassPanelsStarted, _lastGlassAdjustment);
 
+    internal int BackgroundBuilds { get; private set; }
     internal bool ReducedGlassResolution => _quality.Reduced;
     internal (int Batches, int Panels) GlassBakeTotals => (_glassBatchesStarted, _glassPanelsStarted);
 
@@ -379,13 +399,14 @@ public sealed class BackdropLayer : Control
     {
         // 布局信号不取消正在计算的其他面板；发布时逐块验证坐标。
         MarkGlassDirty(cancelInFlight: false);
-        InvalidateVisual();
+        RedrawGlass();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _attached = true;
+        _isPreview = this.FindAncestorOfType<ClockSurface>()?.IsPreview == true;
         _ownerWindow = TopLevel.GetTopLevel(this) as Window;
         if (_ownerWindow is not null) _ownerWindow.PropertyChanged += OnOwnerVisibilityChanged;
         _layoutUpdatedHandler ??= (_, _) => OnLayoutUpdated();
@@ -412,15 +433,20 @@ public sealed class BackdropLayer : Control
     /// </summary>
     private void ReleaseBitmaps()
     {
+        CancelSizeWait();
+        _settledSize = default;
         _imageCancellation?.Cancel();
         _glassCancellation?.Cancel();
         _glassTimer?.Stop();
+        _blendQueued = false;
         BackgroundDiagnostics.Write("release", $"imageBusy={_busy} glassBusy={_glassBusy}");
         _image?.Dispose();
         _image = null;
 
         foreach (var panel in _panels) panel.Dispose();
         _panels.Clear();
+        RedrawGlass();
+        InvalidateVisual();
 
         _builtPixel = default;
         _sheetPixel = default;
@@ -447,6 +473,7 @@ public sealed class BackdropLayer : Control
         if (!CanWork) return;
         SyncPixelBudget(Bounds.Size);
         TryStartRebuild(Bounds.Size);
+        RedrawGlass();
         InvalidateVisual();
     }
 
@@ -458,17 +485,24 @@ public sealed class BackdropLayer : Control
         else ReleaseBitmaps();
     }
 
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        foreach (GlassVisual tile in VisualChildren) tile.Measure(availableSize);
+        return default;
+    }
+
     protected override Size ArrangeOverride(Size finalSize)
     {
-        var result = base.ArrangeOverride(finalSize);
-        if (finalSize.Width < 2 || finalSize.Height < 2) return result;
+        foreach (GlassVisual tile in VisualChildren)
+            tile.Arrange(FindPanel(tile.Target)?.Rect ?? default);
+        if (finalSize.Width < 2 || finalSize.Height < 2) return finalSize;
 
         // 这里显式传 finalSize 而不是走 Bounds —— 排布过程中 Bounds 还是上一轮的旧值，
         // 拿旧尺寸烘出来的底图会让玻璃里的画面整体错位。
         SyncPixelBudget(finalSize);
         TryStartRebuild(finalSize);
 
-        return result;
+        return finalSize;
     }
 
     /// <summary>
@@ -569,14 +603,27 @@ public sealed class BackdropLayer : Control
         }
 
         var quality = _quality.Reduced ? AdaptiveGlassQuality.ReducedScale : 1;
-        var freePixels = (int)(BackdropImageSet.OpticalPixelLimit * quality * quality);
-        double pendingArea = 0;
+        var budget = (int)(BackdropImageSet.OpticalPixelLimit * quality * quality);
+        var freePixels = budget;
+        double pendingArea = 0, totalArea = 0;
         foreach (var panel in _panels)
         {
+            var area = panel.Rect.Width * panel.Rect.Height;
+            totalArea += area;
             if (panel.RasterScale > 0) freePixels -= panel.RasterPixels;
-            else pendingArea += panel.Rect.Width * panel.Rect.Height;
+            else pendingArea += area;
         }
-        if (freePixels <= 4 || pendingArea <= 0) return;
+        if (pendingArea <= 0) return;
+
+        // 后出现的面板有时只能分到几个像素，甚至永远拿不到折射图。
+        // 只有剩余预算不足正常线性分辨率的一半时，才统一留出余量重新分配。
+        var fairDensity = Math.Min(_panelDensity, Math.Sqrt(budget * .90 / totalArea));
+        if (freePixels < Math.Max(16 * _panels.Count, pendingArea * fairDensity * fairDensity * .25))
+        {
+            foreach (var panel in _panels) panel.RasterScale = 0;
+            freePixels = budget;
+            pendingArea = totalArea;
+        }
 
         // 已有面板保留自己的像素预算。新出现或尺寸改变的面板只分配剩余空间，
         // 留一点余量给布局里随后出现的小面板，避免任何单块变化带动其他块重烘。
@@ -616,10 +663,13 @@ public sealed class BackdropLayer : Control
         if (SyncPanels())
         {
             // 按着滑块期间矩形真的动了 → 收起玻璃、改画覆盖框（只按住不拖的话走不到这儿）
-            if (_adjusting) _suppressed = true;
+            if (_adjusting && !_suppressed)
+            {
+                _suppressed = true;
+                RedrawGlass();
+            }
 
             MarkGlassDirty(cancelInFlight: false); // 坐标变动只让对应块重烘。
-            InvalidateVisual();
         }
 
         if (_adjusting) return;     // 按着期间一次都不烘
@@ -698,66 +748,60 @@ public sealed class BackdropLayer : Control
         var veil = _veilBrush;
         if (veil is not null)
             context.FillRectangle(veil, new Rect(size));
+    }
 
-        if (_glassMode == (int)GlassMode.Off) return;
-
-        // 按着滑块拖动中：玻璃整层让开，只画各块的覆盖范围框
+    private void DrawGlass(DrawingContext context, GlassPanel p, bool edge)
+    {
         if (_suppressed)
         {
-            DrawGlassOutlines(context);
+            if (edge) context.DrawRectangle(null, _outlinePen, new RoundedRect(p.Rect, p.Radius));
             return;
         }
 
+        if (p.Target.Visual.Opacity == 0 || p.Target.RevealOpacity == 0) return;
+        using var reveal = p.Target.RevealOpacity < 1 ? context.PushOpacity(p.Target.RevealOpacity) : default;
+        var rect = p.Target.DisplayRect(p.Rect);
+        var rr = new RoundedRect(rect, p.Radius);
+        if (edge)
+        {
+            context.DrawRectangle(null, _glassPen, rr, p.Target.CastShadow ? _glassShadows : default);
+            return;
+        }
+        var size = Bounds.Size;
+        var veil = _veilBrush;
         var frosted = _glassMode == (int)GlassMode.Frosted;
         var liquid = _glassMode == (int)GlassMode.Liquid;
-
-        // 每块单独选择已烘位图或临时的磨砂底，等待时保留底色和描边。
-        foreach (var p in _panels)
+        // 内容版本匹配时，尺寸变化期间先把上一次的折射图贴到新矩形上。
+        // 换图、换主题或更改光学参数后，绝不复用旧版本的像素。
+        if (liquid && p.BakedVersion == _contentVersion && p.Bitmap is { } bitmap)
         {
-            // 完全透明的目标保留缓存。
-            if (p.Target.Visual.Opacity == 0 || p.Target.RevealOpacity == 0) continue;
-            using var reveal = p.Target.RevealOpacity < 1 ? context.PushOpacity(p.Target.RevealOpacity) : default;
-            var rect = p.Target.DisplayRect(p.Rect);
-            var rr = new RoundedRect(rect, p.Radius);
-            if (liquid && !p.NeedsBake && p.RasterScale > 0 && p.Bitmap is { } bitmap)
+            // 慢机上折射晚于布局完成时，从已有的磨砂底过渡，不再突然换图。
+            double blend = 1;
+            if (p.BlendEnd > _glassClock.ElapsedMilliseconds && _ownerWindow is { } owner)
             {
-                // 慢机上折射晚于布局完成时，从已有的磨砂底过渡，不再突然换图。
-                double blend = 1;
-                if (p.BlendEnd > _glassClock.ElapsedMilliseconds && _ownerWindow is { } owner)
+                blend = Math.Clamp(1 - (p.BlendEnd - _glassClock.ElapsedMilliseconds) / 160d, 0, 1);
+                if (_image?.Blur is { } fallback)
+                    DrawBlurredBackdrop(context, fallback, rect, rr, size, veil);
+                context.DrawRectangle(_glassFill, null, rr);
+                if (!_blendQueued)
                 {
-                    blend = Math.Clamp(1 - (p.BlendEnd - _glassClock.ElapsedMilliseconds) / 160d, 0, 1);
-                    if (_image?.Blur is { } fallback)
-                        DrawBlurredBackdrop(context, fallback, rect, rr, size, veil);
-                    context.DrawRectangle(_glassFill, null, rr);
-                    if (!_blendQueued)
-                    {
-                        _blendQueued = true;
-                        owner.RequestAnimationFrame(BlendFrame);
-                    }
+                    _blendQueued = true;
+                    owner.RequestAnimationFrame(BlendFrame);
                 }
-                using (context.PushOpacity(blend))
-                using (context.PushClip(rr))
-                {
-                    if (rect == p.Rect) DrawPanel(context, p, bitmap);
-                    else context.DrawImage(bitmap, rect);
-                }
-                continue;
             }
-
-            if ((frosted || liquid) && _image?.Blur is { } blur)
-                DrawBlurredBackdrop(context, blur, rect, rr, size, veil);
-
-            context.DrawRectangle(_glassFill, null, rr);
+            using (context.PushOpacity(blend))
+            using (context.PushClip(rr))
+            {
+                if (rect == p.BakedRect) DrawPanel(context, p, bitmap);
+                else context.DrawImage(bitmap, rect);
+            }
+            return;
         }
 
-        // 所有玻璃底画完再画边缘，重叠时后面的底图不会盖住前面的描边。
-        foreach (var p in _panels)
-            if (p.Target.Visual.Opacity != 0 && p.Target.RevealOpacity > 0)
-            {
-                using var reveal = p.Target.RevealOpacity < 1 ? context.PushOpacity(p.Target.RevealOpacity) : default;
-                context.DrawRectangle(null, _glassPen, new RoundedRect(p.Target.DisplayRect(p.Rect), p.Radius),
-                    p.Target.CastShadow ? _glassShadows : default);
-            }
+        if ((frosted || liquid) && _image?.Blur is { } blur)
+            DrawBlurredBackdrop(context, blur, rect, rr, size, veil);
+
+        context.DrawRectangle(_glassFill, null, rr);
     }
 
     /// <summary>
@@ -775,20 +819,6 @@ public sealed class BackdropLayer : Control
 
         using (context.PushTransform(Matrix.CreateTranslation(panel.Px / scale, panel.Py / scale)))
             context.DrawImage(bitmap, new Rect(0, 0, w, h));
-    }
-
-    /// <summary>
-    /// 拖动期间替玻璃的那圈覆盖框：把每块玻璃盖住的**范围**画出来，好让用户知道玻璃到底多大。
-    /// 颜色跟主题走（亮底深框 / 暗底浅框），2px 实线。
-    /// </summary>
-    private void DrawGlassOutlines(DrawingContext context)
-    {
-        var pen = new Pen(new SolidColorBrush(_chrome.IsLight
-            ? Color.FromArgb(0xB0, 0x00, 0x00, 0x00)
-            : Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)), 2);
-
-        foreach (var p in _panels)
-            context.DrawRectangle(null, pen, new RoundedRect(p.Rect, p.Radius));
     }
 
     /// <summary>
@@ -822,14 +852,15 @@ public sealed class BackdropLayer : Control
     }
 
     /// <summary>玻璃的落位（层内坐标）：控件的实测矩形四周各外放一圈。</summary>
-    private GlassRect[] ComputeGlassRects(Size layerSize)
-    {
-        var targets = GlassTargets;
-        if (targets.Count == 0) return Array.Empty<GlassRect>();
+    private readonly List<GlassRect> _rects = new();
+    private readonly List<GlassPanel> _nextPanels = new();
 
-        var list = new List<GlassRect>(targets.Count);
-        foreach (var t in targets)
+    private void ComputeGlassRects(Size layerSize)
+    {
+        _rects.Clear();
+        for (var i = 0; i < GlassTargets.Count; i++)
         {
+            var t = GlassTargets[i];
             var v = t.Visual;
             if (!v.IsEffectivelyVisible) continue;
 
@@ -849,9 +880,8 @@ public sealed class BackdropLayer : Control
             rect = rect.Intersect(new Rect(layerSize));
             if (rect.Width <= 1 || rect.Height <= 1) continue;
 
-            list.Add(new GlassRect(t, rect, t.Radius));
+            _rects.Add(new GlassRect(t, rect, t.Radius));
         }
-        return list.ToArray();
     }
 
     private readonly record struct GlassRect(GlassTarget Target, Rect Rect, double Radius);
@@ -871,12 +901,13 @@ public sealed class BackdropLayer : Control
     private bool SyncPanels()
     {
         var size = Bounds.Size;
-        var entries = ComputeGlassRects(size);
+        ComputeGlassRects(size);
         var liquid = _glassMode == (int)GlassMode.Liquid;
         var changed = false;
 
-        var next = new List<GlassPanel>(entries.Length);
-        foreach (var e in entries)
+        var next = _nextPanels;
+        next.Clear();
+        foreach (var e in _rects)
         {
             var panel = FindPanel(e.Target);
             if (panel is null)
@@ -891,6 +922,7 @@ public sealed class BackdropLayer : Control
                     panel.RasterScale = 0;
                 panel.Rect = e.Rect;
                 panel.Radius = e.Radius;
+                panel.GeometryChanged = true;
                 changed = true;
             }
 
@@ -901,6 +933,7 @@ public sealed class BackdropLayer : Control
         foreach (var panel in _panels)
         {
             if (next.Contains(panel)) continue;
+            RedrawGlass(panel.Target);
             panel.Dispose();
             changed = true;
         }
@@ -908,20 +941,33 @@ public sealed class BackdropLayer : Control
         // 顺序照 GlassTargets 来：折射图先画的被后画的盖住，这个次序得稳定
         _panels.Clear();
         _panels.AddRange(next);
+        next.Clear();
         if (liquid && size.Width >= 2 && size.Height >= 2) UpdatePanelRasters(size);
 
         foreach (var panel in _panels)
         {
-            var needsBake = liquid && panel.RasterScale > 0
+            if (panel.GeometryChanged || panel.FailureVersion != _contentVersion)
+            {
+                panel.FailureCount = 0;
+                panel.FailureVersion = _contentVersion;
+            }
+            var needsBake = liquid && panel.RasterScale > 0 && panel.FailureCount < 3
                 && (panel.Bitmap is null
                     || !SameRect(panel.Rect, panel.BakedRect)
                     || Math.Abs(panel.Radius - panel.BakedRadius) > 0.01
                     || panel.BakedVersion != _contentVersion
                     || Math.Abs(panel.BakedScale - panel.RasterScale) > 1e-9);
-            if (panel.NeedsBake != needsBake) changed = true;
+            if (panel.GeometryChanged || panel.NeedsBake != needsBake)
+            {
+                panel.GeometryChanged = false;
+                RedrawGlass(panel.Target);
+                changed = true;
+            }
             panel.NeedsBake = needsBake;
-            if (needsBake && _transitionBake) panel.BlendOnPublish = true;
+            if (needsBake)
+                panel.BlendOnPublish = _transitionBake && (panel.Bitmap is null || panel.BakedVersion != _contentVersion);
         }
+        if (changed && !_inRenderPass) InvalidateArrange();
         return changed;
     }
 
@@ -971,6 +1017,9 @@ public sealed class BackdropLayer : Control
 
         _glassFill = fill;
         _glassPen = pen;
+        _outlinePen = new Pen(new SolidColorBrush(_chrome.IsLight
+            ? Color.FromArgb(0xB0, 0, 0, 0)
+            : Color.FromArgb(0xB0, 255, 255, 255)), 2);
         // 外投影把玻璃从背景里托起来，内亮边做出「玻璃边缘有一线光」的厚度感
         _glassShadows = BoxShadows.Parse(_chrome.IsLight
             ? "0 2 16 0 #28000000, 0 0 1 0 #1F000000 inset"
@@ -999,7 +1048,9 @@ public sealed class BackdropLayer : Control
         if (cancelInFlight) _glassCancellation?.Cancel();
         if (!CanWork || Bounds.Width < 2 || _glassMode != (int)GlassMode.Liquid) return;
 
-        if (_transitionBake && !_adjusting) return;
+        if (_adjusting || _transitionBake) return;
+        // 布局信号共用第一个截止时间。连续读秒、计数变化不能一直推迟其他块。
+        if (!cancelInFlight && _glassTimer?.IsEnabled == true) return;
 
         _glassTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         if (!_glassTimer.IsEnabled)
@@ -1062,9 +1113,12 @@ public sealed class BackdropLayer : Control
             var pw = Math.Max(1, (int)Math.Ceiling(panel.Rect.Right * scale) - px);
             var ph = Math.Max(1, (int)Math.Ceiling(panel.Rect.Bottom * scale) - py);
 
-            // 旧尺寸的图已无法对齐，先释放再分配。位置变化但尺寸相同则复用缓冲。
+            // 不另存副本。旧位图保留到 UI 发布时，先丢弃不能复用的计算缓冲。
             if (panel.Bitmap is { } old && old.PixelSize != new PixelSize(pw, ph))
-                panel.Dispose();
+            {
+                if (panel.BakedVersion != version) panel.Dispose();
+                else panel.Canvas = null;
+            }
 
             jobs.Add(new BakeJob
             {
@@ -1160,8 +1214,8 @@ public sealed class BackdropLayer : Control
 
                         if (job.Result is not { } result)
                         {
-                            // 这一块算崩了：别再挂着 NeedsBake 一直等（那会变成每轮布局都白算一遍）
                             failed = true;
+                            panel.FailureCount++;
                             panel.NeedsBake = false;
                             continue;
                         }
@@ -1181,6 +1235,7 @@ public sealed class BackdropLayer : Control
                         using (var frame = bitmap.Lock())
                             CopyInto(frame, result, job.Width, job.Height);
 
+                        panel.FailureCount = 0;
                         panel.Canvas = result;
                         panel.Px = job.Px;
                         panel.Py = job.Py;
@@ -1195,6 +1250,7 @@ public sealed class BackdropLayer : Control
                     catch (Exception ex)
                     {
                         failed = true;
+                        panel.FailureCount++;
                         panel.Dispose();
                         panel.NeedsBake = false;
                         BackgroundDiagnostics.Write("glass-publish-error", $"{job.Width}x{job.Height}", ex);
@@ -1209,9 +1265,10 @@ public sealed class BackdropLayer : Control
                     return;
                 }
                 if (stale) _glassDirty = true;
-                else if (failed && CanLowerGlass) MarkGlassDirty();
+                else if (failed && jobs.Any(j => j.Panel.FailureCount is > 0 and < 3))
+                    MarkGlassDirty(cancelInFlight: false);
 
-                InvalidateVisual();
+                foreach (var job in jobs) RedrawGlass(job.Panel.Target);
                 if (_glassDirty) TryStartBake();
                 }
                 finally
@@ -1287,6 +1344,7 @@ public sealed class BackdropLayer : Control
             _needsRebuild = true;
         }
         BackgroundDiagnostics.Write("glass-fallback", $"from={previous} to={_quality.Mode} reason={reason} reducedResolution={_quality.Reduced} {detail}");
+        RedrawGlass();
         InvalidateVisual();
         NotifyBackdropChanged();
         GlassFallbackApplied?.Invoke(previous, _quality.Mode, reason);
@@ -1352,6 +1410,9 @@ public sealed class BackdropLayer : Control
         public int Px;
         public int Py;
 
+        public int FailureCount;
+        public int FailureVersion = -1;
+        public bool GeometryChanged = true;
         public bool NeedsBake;
         public bool BlendOnPublish;
         public long BlendEnd;
@@ -1549,11 +1610,20 @@ public sealed class BackdropLayer : Control
             if (_request is { } active && !MatchesCurrent(active, size)) _imageCancellation?.Cancel();
             return;
         }
-        var request = new BuildRequest(_imagePath, WantedPixelSize(size), _stretch, _blurRadius, WantBlurNow(), CaptureSamples: ShouldCaptureSamples);
+        var pixels = WantedPixelSize(size);
+        if (_imagePath.Length > 0 && WaitForViewport(pixels)) return;
+        var request = new BuildRequest(_imagePath, pixels, _stretch, _blurRadius, WantBlurNow(), CaptureSamples: ShouldCaptureSamples);
         _needsRebuild = false;
+        if (_image is { } current && current.Path == request.Path &&
+            current.CanCropTo(request.Pixels, request.Stretch, request.Radius, request.Blur, request.CaptureSamples))
+        {
+            _builtPixel = request.Pixels;
+            return;
+        }
         _request = request;
         _reqPixel = request.Pixels;
-        if (BackdropPreloadCache.TryTake(request.Path, request.Pixels, request.Stretch, request.Radius, request.Blur) is { } ready)
+        var preview = _isPreview;
+        if (!preview && BackdropPreloadCache.TryTake(request.Path, request.Pixels, request.Stretch, request.Radius, request.Blur) is { } ready)
         {
             if (!request.CaptureSamples) ready.ReleaseOptics(keepBlur: request.Blur);
             Adopt(ready, request.Pixels, request.Blur, request.Path, request.Radius);
@@ -1561,6 +1631,7 @@ public sealed class BackdropLayer : Control
                 $"viewport={request.Pixels} source={ready.SourceSize} sharp={ready.Sharp?.PixelSize} opticalMiB={ready.OpticalBytes / 1048576.0:F1}");
             return;
         }
+        BackgroundBuilds++;
         _busy = true;
         var cancellation = _imageCancellation = new CancellationTokenSource();
         var token = cancellation.Token;
@@ -1569,7 +1640,7 @@ public sealed class BackdropLayer : Control
         {
             BackdropImageSet? result = null;
             Exception? failure = null;
-            try { result = BackdropImageSet.Build(request.Path, request.Pixels, request.Stretch, request.Radius, request.Blur, token, request.CaptureSamples); }
+            try { result = BackdropImageSet.Build(request.Path, request.Pixels, request.Stretch, request.Radius, request.Blur, token, request.CaptureSamples, preview); }
             catch (OperationCanceledException) { }
             catch (Exception ex) { failure = ex; }
             Dispatcher.UIThread.Post(() =>
@@ -1592,9 +1663,9 @@ public sealed class BackdropLayer : Control
                     _needsRebuild = false;
                     Adopt(result, request.Pixels, request.Blur, request.Path, request.Radius);
                     accepted = true;
-                    BackdropPreloadCache.ReleaseIfMatches(request.Path, request.Pixels, request.Stretch, request.Radius, request.Blur);
+                    if (!preview) BackdropPreloadCache.ReleaseIfMatches(request.Path, request.Pixels, request.Stretch, request.Radius, request.Blur);
                     BackgroundDiagnostics.Write("build-complete",
-                        $"viewport={request.Pixels} source={result.SourceSize} sharp={result.Sharp?.PixelSize} opticalMiB={result.OpticalBytes / 1048576.0:F1} mode={(GlassMode)_glassMode}");
+                        $"viewport={request.Pixels} source={result.SourceSize} sharp={result.Sharp?.PixelSize} decoder={result.Decoder} preview={preview} opticalMiB={result.OpticalBytes / 1048576.0:F1} mode={(GlassMode)_glassMode}");
                 }
                 finally
                 {
@@ -1625,6 +1696,7 @@ public sealed class BackdropLayer : Control
         // 正在 Render 里（课前预烘命中缓存那条路径）：这一帧本来就会拿新图重画，不需要再标脏。
         // 在渲染循环里标脏会抛 InvalidOperationException，CI 会判成插件严重错误并禁用插件。
         if (!_inRenderPass) InvalidateVisual();
+        RedrawGlass();
         NotifyBackdropChanged();
     }
 

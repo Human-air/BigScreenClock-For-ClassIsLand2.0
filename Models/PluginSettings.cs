@@ -25,6 +25,18 @@ public class PluginSettings : INotifyPropertyChanged
     [JsonIgnore] internal bool ApplyingScene { get; set; }
     [JsonIgnore] internal ClockScene ActiveScene => Scenes.Active;
 
+    private bool _showPerformanceOverlay;
+    public bool ShowPerformanceOverlay
+    {
+        get => _showPerformanceOverlay;
+        set
+        {
+            if (_showPerformanceOverlay == value) return;
+            _showPerformanceOverlay = value;
+            OnPropertyChanged();
+        }
+    }
+
     private int _clockBrightness = 100;
     public int ClockBrightness
     {
