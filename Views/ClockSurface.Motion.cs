@@ -78,6 +78,14 @@ public partial class ClockSurface
         StopCourseMotion();
         StopComponentMotion();
         double start = Shell.Opacity;
+        // 在旧布局尚未淡完时切回原侧，直接恢复亮度，避免再闪黑一次。
+        if (_appliedRegion == settings.DisplayRegion)
+        {
+            ApplyDisplayRegion();
+            _regionFade.Fade(Shell, 510, start, 1, opacity => Shell.Opacity = opacity,
+                () => Backdrop.PrepareTransitionGlass(false));
+            return;
+        }
         // 两段共用时钟。丢帧时直接追到当前进度，不从迟到的那一帧重新计时。
         bool switched = false;
         _regionFade.Start(Shell, 510, t =>
@@ -116,7 +124,6 @@ public partial class ClockSurface
         {
             tween.Stop();
             target.ResizeDelta = default;
-            if (target.Visual.Opacity > 0) target.Visual.Opacity = 1;
             target.Visual.RenderTransform = null;
             Backdrop.RedrawGlass(target);
         }
@@ -132,12 +139,25 @@ public partial class ClockSurface
         if (size.Width < 1 || size.Height < 1 || old.Width < 1 || old.Height < 1) return;
         var dx = old.Width + target.ResizeDelta.X - size.Width;
         var dy = old.Height + target.ResizeDelta.Y - size.Height;
-        // 忽略走秒和布局取整带来的微小波动。
-        if (Math.Abs(dx) < 4 && Math.Abs(dy) < 4) return;
+        // 反向变化恰好回到原尺寸时，也要撤掉仍在跑的旧动画。
+        if (Math.Abs(dx) < 4 && Math.Abs(dy) < 4)
+        {
+            if (_resizing.Remove(target, out var interrupted))
+            {
+                interrupted.Stop();
+                target.ResizeDelta = default;
+                control.RenderTransform = null;
+                Backdrop.RedrawGlass(target);
+            }
+            return;
+        }
 
         if (!_resizing.TryGetValue(target, out var tween))
             _resizing[target] = tween = new VisualTween();
-        var scale = new ScaleTransform();
+        // 中途又换了尺寸时，文字从当前显示大小接续，玻璃仍按最终布局烘焙。
+        var scale = control.RenderTransform as ScaleTransform ?? new ScaleTransform();
+        var sx = Math.Clamp(old.Width * scale.ScaleX / size.Width - 1, -.06, .06);
+        var sy = Math.Clamp(old.Height * scale.ScaleY / size.Height - 1, -.05, .05);
         target.Anchor = control.HorizontalAlignment switch
         {
             HorizontalAlignment.Left => 0,
@@ -151,10 +171,8 @@ public partial class ClockSurface
         {
             var delta = new Vector(dx * (1 - t), dy * (1 - t));
             target.ResizeDelta = delta;
-            scale.ScaleX = 1 + Math.Clamp(dx / size.Width, -.1, .1) * (1 - t);
-            scale.ScaleY = 1 + Math.Clamp(dy / size.Height, -.08, .08) * (1 - t);
-            // 先淡再恢复，避免每次尺寸变化的第一帧突然变暗。
-            control.Opacity = 1 - 1.25 * t * (1 - t);
+            scale.ScaleX = 1 + sx * (1 - t);
+            scale.ScaleY = 1 + sy * (1 - t);
             if (Backdrop.EffectiveGlassMode != Models.GlassMode.Off) Backdrop.RedrawGlass(target);
         }, () =>
         {

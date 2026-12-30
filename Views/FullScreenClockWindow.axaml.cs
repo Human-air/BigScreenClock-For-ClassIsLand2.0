@@ -29,10 +29,7 @@ public partial class FullScreenClockWindow : Window
         var start = ClockScene.Opacity;
         var end = entering ? 1d : 0d;
         Surface.PrepareWindowGlass(Plugin.Settings?.InterfaceAnimations == true);
-        _sceneFade.Start(this, FadeMilliseconds, t =>
-        {
-            ClockScene.Opacity = start + (end - start) * t;
-        }, () =>
+        _sceneFade.Fade(this, FadeMilliseconds, start, end, opacity => ClockScene.Opacity = opacity, () =>
         {
             Surface.PrepareWindowGlass(false);
             if (!entering) CompleteExit();
@@ -225,8 +222,8 @@ public partial class FullScreenClockWindow : Window
             return;
         }
 
-        // 快速设置开着时，Esc 先关面板，不退大屏
-        if (e.Key == Key.Escape && (Surface.CloseQuickSettings() || Surface.CloseStatistics() || Surface.CloseTimetable()))
+        // 搜索结果获得焦点后，Esc 也应先清除搜索，再收起面板。
+        if (e.Key == Key.Escape && (Surface.HandleQuickSettingsEscape() || Surface.CloseStatistics() || Surface.CloseTimetable()))
         {
             e.Handled = true;
             return;

@@ -7,7 +7,6 @@ namespace EveningSelfStudyClock.Settings;
 
 public partial class SettingsPage
 {
-    private const string DiagnosticsCategory = "诊断中心";
     private int _reportRequest;
 
     public bool ShowPerformanceOverlay
@@ -40,14 +39,14 @@ public partial class SettingsPage
         });
     }
 
-    private void OpenDiagnostics(object? sender, RoutedEventArgs e) => Navigate(DiagnosticsCategory);
+    private void OpenDiagnostics(object? sender, RoutedEventArgs e) => JumpToSetting(RunCategory, DiagnosticsHeading);
     private void RefreshReport_Click(object? sender, RoutedEventArgs e) => RefreshDiagnostics();
 
     private async Task<ClockDiagnostics> ReadReportAsync()
     {
         var request = ++_reportRequest;
         var report = await ClockDiagnostics.CaptureAsync(_settings, CurrentSceneName, _clockViewModel);
-        if (request == _reportRequest && IsLoaded && Category == DiagnosticsCategory)
+        if (request == _reportRequest && IsLoaded && Category == RunCategory)
         {
             DiagnosticsTime.Text = $"采集于 {report.Timestamp:HH:mm:ss} · 点击刷新查看最新状态";
             DiagnosticsRuntime.ItemsSource = report.Runtime;

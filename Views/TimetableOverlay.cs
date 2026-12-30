@@ -85,6 +85,28 @@ public sealed class TimetableOverlay : Panel
         _surface.Children.Add(_detail);
         _detail.Tapped += (_, e) => { CloseDetail(); e.Handled = true; };
         _scroll.ScrollChanged += (_, e) => { if (e.OffsetDelta.X != 0) CloseDetail(); };
+        _strip.VerticalAlignment = VerticalAlignment.Bottom;
+        // 渐变只占文字上方的留白。按整条高度渐变时，左下计数会透到日期和课名里。
+        const double topPadding = 14;
+        _frost.OpacityMask = new LinearGradientBrush
+        {
+            StartPoint = RelativePoint.TopLeft,
+            EndPoint = new RelativePoint(0, topPadding, RelativeUnit.Absolute),
+            GradientStops = new GradientStops
+            {
+                new(Colors.Transparent, 0),
+                new(Color.FromArgb(46, 0, 0, 0), .25),
+                new(Color.FromArgb(209, 0, 0, 0), .75),
+                new(Colors.Black, 1)
+            }
+        };
+        DockPanel.SetDock(_date, Dock.Left);
+        _lessons.Orientation = Orientation.Horizontal;
+        _lessons.HorizontalAlignment = HorizontalAlignment.Center;
+        _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
+        _content.Margin = new Thickness(12, topPadding, 6, 2);
+        _date.Margin = new Thickness(0, 0, 8, 24);
         _strip.Children.Add(_frost);
         _frost.Children.Add(_backdrop);
         _frost.Children.Add(_tint);
@@ -244,28 +266,7 @@ public sealed class TimetableOverlay : Panel
         var wasVisible = IsVisible;
         IsOpen = true;
         _backdrop.Layer = layer;
-        _strip.VerticalAlignment = VerticalAlignment.Bottom;
-        // 渐变只占文字上方的留白。按整条高度渐变时，左下计数会透到日期和课名里。
-        const double topPadding = 14;
-        _frost.OpacityMask = new LinearGradientBrush
-        {
-            StartPoint = RelativePoint.TopLeft,
-            EndPoint = new RelativePoint(0, topPadding, RelativeUnit.Absolute),
-            GradientStops = new GradientStops
-            {
-                new(Colors.Transparent, 0),
-                new(Color.FromArgb(46, 0, 0, 0), .25),
-                new(Color.FromArgb(209, 0, 0, 0), .75),
-                new(Colors.Black, 1)
-            }
-        };
-        DockPanel.SetDock(_date, Dock.Left);
-        _lessons.Orientation = Orientation.Horizontal;
-        _lessons.HorizontalAlignment = HorizontalAlignment.Center;
-        _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
-        _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        _content.Margin = new Thickness(12, topPadding, 6, 2);
-        _date.Margin = new Thickness(0, 0, 8, 24);
+        _strip.IsHitTestVisible = true;
         RefreshAppearance();
         _displayDate = default;
         IsVisible = true;
@@ -280,9 +281,8 @@ public sealed class TimetableOverlay : Panel
     {
         var start = _strip.Opacity;
         var end = show ? 1d : 0d;
-        _reveal.Start(this, 360, progress =>
+        _reveal.Fade(this, 360, start, end, opacity =>
         {
-            var opacity = start + (end - start) * progress;
             _strip.Opacity = opacity;
             // 只移动文字与标尺，磨砂取样点始终和背景图对齐。
             _slide.Y = 10 * (1 - opacity);
@@ -294,7 +294,9 @@ public sealed class TimetableOverlay : Panel
         ClosePicker();
         CloseDetail();
         IsOpen = false;
-        IsHitTestVisible = false;
+        // 固定课表淡出期间仍由空白层接住连点，避免按到背后的退出键。
+        // 悬停预览本来就不接收输入，不改变它的命中状态。
+        _strip.IsHitTestVisible = false;
         if (animate && _strip.Opacity > 0) Reveal(false);
         else
         {
@@ -306,6 +308,7 @@ public sealed class TimetableOverlay : Panel
     private void ClearStrip()
     {
         IsVisible = false;
+        IsHitTestVisible = false;
         _backdrop.Layer = null;
         _shown.Clear();
         _pending.Clear();

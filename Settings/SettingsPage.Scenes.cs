@@ -49,7 +49,7 @@ public partial class SettingsPage
     private void OpenAppearance(object? sender, RoutedEventArgs e)
     {
         IsBackgroundSectionExpanded = true;
-        JumpToSetting("外观与布局", BackgroundOptions);
+        JumpToSetting(AppearanceCategory, BackgroundOptions);
     }
 
     private void SelectScene(object? sender, RoutedEventArgs e)

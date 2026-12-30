@@ -37,12 +37,20 @@ public partial class SettingsPage
                 if (target == null) continue;
                 var aliases = title switch
                 {
-                    "诊断中心" => "内存 卡顿 性能 降级 日志 诊断报告 导出显示诊断 运行状态",
+                    "诊断中心" => "检测中心 内存 卡顿 性能 降级 日志 诊断报告 导出显示诊断 运行状态",
+                    "显示开关" => "显示与提醒",
+                    "音量检测" => "教室音量 麦克风 阈值",
+                    "记录参数" => "吵闹计数 课堂统计 教室音量与吵闹计数",
+                    "场景模式" => "场景与运行",
+                    "访问保护" => "保护与迁移",
+                    AppearanceCategory => "外观与布局",
                     "玻璃效果" => "液态玻璃 磨砂 半透明",
                     "界面动画" => "过渡 动效 快速设置 弹窗 关于",
                     "系统默认麦克风" => "话筒 音频 输入设备",
                     "Webhook 地址" => "自定义机器人 链接",
-                    "课表浮层" => "课程表 时间表 课表位置",
+                    "课表浮层" => "课程表 时间表 课表位置 查看课程",
+                    "同侧空白处连点七下切换" => "半屏 快速切换 手势 黑板 七次",
+                    "在大屏显示性能监控浮层" => "FPS 帧率 性能浮窗 卡顿",
                     "大屏时钟开启时显示 ClassIsland 主界面" => "CI 主界面 组件 让位",
                     _ => ""
                 };
@@ -59,8 +67,13 @@ public partial class SettingsPage
         SearchList.IsVisible = query.Length > 0;
         if (!SearchList.IsVisible) return;
         var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        // 旧分类名也可以直接定位，例如“教室音量”优先跳到音量检测，同时保留显示开关的结果。
+        var wholeWord = $" {query} ";
         var results = _labels.Where(label => words.All(word => label.Keywords.Contains(word, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(label => label.Title == query ? 0 : label.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ? 1 : 2);
+            .OrderBy(label => label.Title == label.Group &&
+                    (label.Title == query || label.Keywords.Contains(wholeWord, StringComparison.OrdinalIgnoreCase)) ? 0 :
+                label.Title.Equals(query, StringComparison.OrdinalIgnoreCase) ? 1 :
+                label.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ? 2 : 3);
         foreach (var result in results)
         {
             var hit = new Button
@@ -82,14 +95,21 @@ public partial class SettingsPage
         SearchList.Offset = default;
     }
 
+    internal bool ClearSearch()
+    {
+        if (string.IsNullOrEmpty(SettingQuery.Text)) return false;
+        SettingQuery.Clear();
+        return true;
+    }
+
     private void SettingQuery_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && !string.IsNullOrEmpty(SettingQuery.Text))
-            SettingQuery.Clear();
+        if (e.Key == Key.Escape) e.Handled = ClearSearch();
         else if (e.Key == Key.Enter && SearchHits.Children.FirstOrDefault() is Button first)
+        {
             first.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        else return;
-        e.Handled = true;
+            e.Handled = true;
+        }
     }
 
     private void JumpToSetting(string group, Control target)
@@ -106,7 +126,7 @@ public partial class SettingsPage
         }
         Dispatcher.UIThread.Post(() =>
         {
-            if (!IsLoaded || SettingsScroll.Content is not Visual content) return;
+            if (!IsLoaded || Category != group || SettingsScroll.Content is not Visual content) return;
             // 依赖开关尚未开启时定位到可见的父组，不替用户更改功能或解除保护。
             var anchor = target.IsEffectivelyVisible ? target :
                 target.GetLogicalAncestors().OfType<Control>().FirstOrDefault(c => c.IsEffectivelyVisible);

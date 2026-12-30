@@ -150,7 +150,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             HookLayoutSliders();
             NotifyThresholdsChanged();
             SubscribeSharedEvents();
-            if (Category == DiagnosticsCategory) RefreshDiagnostics();
+            if (Category == RunCategory) RefreshDiagnostics();
             if (ShowCameraReminder && CameraDevices.Count == 0) _ = LoadCameraDevicesAsync();
             if (!Embedded)
             {

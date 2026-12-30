@@ -9,20 +9,35 @@ namespace EveningSelfStudyClock.Settings;
 
 public partial class SettingsPage
 {
+    private const string RunCategory = "运行";
+    private const string AppearanceCategory = "外观";
     private readonly Dictionary<string, Control[]> _groups = new();
-    private readonly Dictionary<string, double> _positions = new();
+    private Dictionary<string, double> _positions = new();
+    internal event Action? CollapseRequested;
+
+    private void CollapseQuickSettings_Click(object? sender, RoutedEventArgs e) => CollapseRequested?.Invoke();
+
+    internal void RestoreQuickNavigation(string? category, Dictionary<string, double> positions)
+    {
+        // 只共享分类和滚动数值，不缓存含密码输入或外部事件订阅的页面。
+        _positions = positions;
+        Navigate(category);
+    }
     internal string? Category { get; private set; }
     private bool _previewOnly;
 
     private void SetupNavigation()
     {
-        AddGroup("显示与提醒", "课程信息、课表、日期、天气和摄像头", SectionShowSwitches);
-        AddGroup("外观与布局", "主题、背景、玻璃效果和组件位置", SectionAppearance);
-        AddGroup("教室音量与吵闹计数", "环境校准、阈值、记录规则和课堂统计", SectionVolume, SectionRecordParams);
-        AddGroup("场景与运行", "午休、晚自习、触发课程和运行设置", SectionScenes, SectionTriggerCourse, SectionRun);
+        AddGroup("显示开关", "课程信息、课表、日期、天气和摄像头", SectionShowSwitches);
+        AddGroup("触发课程", "选择自动打开大屏时钟的课程", SectionTriggerCourse);
+        AddGroup(RunCategory, "界面动画、最小化和诊断中心", SectionRun, SectionDiagnostics);
+        AddGroup("音量检测", "麦克风、环境校准和音量阈值", SectionVolume);
+        AddGroup("记录参数", "吵闹计数、记录规则和课堂统计", SectionRecordParams);
+        AddGroup("场景模式", "午休、晚自习和自定义预设", SectionScenes);
+        AddGroup("设置迁移", "导出设置或从其他电脑导入", SectionMigration);
+        AddGroup("访问保护", "管理密码和受保护的设置", SectionProtection);
+        AddGroup(AppearanceCategory, "主题、背景、玻璃效果和组件位置", SectionAppearance);
         AddGroup("飞书推送", "提醒、课堂汇总和机器人设置", SectionFeishu);
-        AddGroup("保护与迁移", "访问密码、设置导入与导出", SectionProtection, SectionMigration);
-        AddGroup(DiagnosticsCategory, "运行状态、内存、背景和设备，导出诊断日志", SectionDiagnostics);
         if (!Embedded) RootGrid.SizeChanged += (_, _) => AdaptColumns();
     }
 
@@ -55,7 +70,7 @@ public partial class SettingsPage
         if (Category == name) return;
         EndCalibration();
         StatisticsText.IsVisible = false;
-        _positions[Category ?? ""] = ScrollPosition;
+        if (IsLoaded) _positions[Category ?? ""] = ScrollPosition;
         Category = name;
         Categories.IsVisible = name == null;
         BackToCategories.IsVisible = DetailSections.IsVisible = name != null;
@@ -63,7 +78,7 @@ public partial class SettingsPage
         foreach (var (key, sections) in _groups)
             foreach (var section in sections) section.IsVisible = key == name;
         if (!IsLoaded) return;
-        if (name == DiagnosticsCategory) RefreshDiagnostics();
+        if (name == RunCategory) RefreshDiagnostics();
         Dispatcher.UIThread.Post(() =>
         {
             if (Category == name && IsLoaded) ScrollPosition = _positions.GetValueOrDefault(name ?? "");

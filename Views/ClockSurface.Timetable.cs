@@ -13,7 +13,8 @@ public partial class ClockSurface
     private DaySchedule? _selectedSchedule;
     private long _nextScheduleRead;
 
-    private bool CanOpenTimetable => !IsPreview && !IsQuickSettingsOpen && !EarthquakeAlertLayer.IsVisible;
+    private bool CanOpenTimetable => !IsPreview && !IsQuickSettingsOpen &&
+        !StatisticsOverlay.IsVisible && !AboutShade.IsVisible && !EarthquakeAlertLayer.IsVisible;
 
     private void CourseInfo_PointerEntered(object? sender, PointerEventArgs e)
     {
@@ -62,7 +63,7 @@ public partial class ClockSurface
 
     internal bool CloseTimetable()
     {
-        if (!Timetable.IsOpen) return false;
+        if (!Timetable.IsOpen) return Timetable.IsVisible; // 收起期间再次按 Esc 不退出大屏。
         if (Timetable.ClosePicker() || Timetable.CloseDetail()) return true;
         if (DataContext is FullScreenClockViewModel vm && Plugin.Settings is { } settings)
             _dismissedPeriod = ActivePeriod(vm.VirtualNow, settings);
@@ -103,7 +104,7 @@ public partial class ClockSurface
         if (_openedByPeriod && period == null) HideTimetable();
         if (!Timetable.IsOpen)
         {
-            if (period == null || period == _dismissedPeriod || IsQuickSettingsOpen || EarthquakeAlertLayer.IsVisible) return;
+            if (period == null || period == _dismissedPeriod || !CanOpenTimetable) return;
             _openedByPeriod = true;
             ShowTimetable();
             return;

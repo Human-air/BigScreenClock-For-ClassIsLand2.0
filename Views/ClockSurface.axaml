@@ -32,7 +32,7 @@
     <!-- 大屏时钟的全部内容。独立成一个 UserControl 是为了让设置页的预览能直接放一份同样的布局：
          预览不再是照着重画一遍的小样，而是这份布局本身等比缩到预览框里，
          字号、颜色、位置必然和大屏一致（不用两处同步改）。 -->
-    <!-- 透明底色：半屏时露出来的那一半也得能接住点击（三击黑屏区退出半屏），
+    <!-- 透明底色：半屏时露出来的那一半也得能接住点击（连点黑屏区七下退出半屏），
          默认的空 Grid 不参与命中测试，点了什么也收不到。 -->
     <Grid Background="Transparent">
         <Grid.RowDefinitions>
@@ -115,12 +115,10 @@
                 <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"
                             TextElement.FontFamily="{Binding ClockFontFamily}" TextElement.Foreground="{Binding FontColor}">
                     <TextBlock Text="{Binding CurrentDate}" FontSize="22" FontFeatures="{Binding ClockFontFeatures}"
-                               HorizontalAlignment="Right" IsVisible="{Binding ShowGregorianDate}"
-                               PointerPressed="DateText_PointerPressed"/>
+                               HorizontalAlignment="Right" IsVisible="{Binding ShowGregorianDate}"/>
                     <!-- 农历行：只有显示模式包含农历时出现，永远在公历下面 -->
                     <TextBlock Text="{Binding LunarDateText}" FontSize="18" FontFeatures="{Binding ClockFontFeatures}"
-                               HorizontalAlignment="Right" IsVisible="{Binding ShowLunarDate}" Margin="0,2,0,0"
-                               PointerPressed="DateText_PointerPressed"/>
+                               HorizontalAlignment="Right" IsVisible="{Binding ShowLunarDate}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Grid>
 

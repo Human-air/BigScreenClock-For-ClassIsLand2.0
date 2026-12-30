@@ -9,7 +9,7 @@ public partial class ClockSurface
 {
     private void ShowStatistics(object? sender, PointerPressedEventArgs e)
     {
-        if (IsPreview || Timetable.IsOpen || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (IsPreview || IsQuickSettingsOpen || Timetable.IsVisible || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         e.Handled = true;
         RulesPopup.IsOpen = false;
         StatisticsOverlay.IsVisible = true;

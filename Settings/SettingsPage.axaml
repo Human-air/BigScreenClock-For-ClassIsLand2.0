@@ -93,10 +93,12 @@
         <Border x:Name="OptionsPanel" Grid.Column="0" CornerRadius="8" ClipToBounds="True" Background="Transparent">
                 <Grid RowDefinitions="Auto,*">
             <StackPanel Grid.Row="0" Margin="0,6,12,6" Spacing="4">
-                <Grid>
+                <Grid ColumnDefinitions="*,Auto">
                     <TextBox x:Name="SettingQuery" Watermark="搜索设置，如课表、玻璃、麦克风" FontSize="13"
                              KeyDown="SettingQuery_KeyDown"/>
-
+                    <Button x:Name="CollapseQuickSettings" Grid.Column="1" Margin="6,0,0,0" Padding="12,6"
+                            Content="收起" AutomationProperties.Name="收起快速设置" ToolTip.Tip="收起快速设置"
+                            IsVisible="{Binding Embedded}" Click="CollapseQuickSettings_Click"/>
                 </Grid>
                 <ScrollViewer x:Name="SearchList" IsVisible="False" MaxHeight="144">
                     <StackPanel x:Name="SearchHits" Spacing="2"/>
@@ -108,69 +110,6 @@
             <StackPanel Spacing="12" Margin="0,8,0,8">
                 <StackPanel x:Name="Categories" Spacing="6"/>
                 <StackPanel x:Name="DetailSections" Spacing="12" IsVisible="False">
-
-                <StackPanel x:Name="SectionDiagnostics" Spacing="10">
-                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                            CornerRadius="8" Padding="14,12">
-                        <StackPanel Spacing="6">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock Text="诊断中心" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
-                                <Button Grid.Column="1" x:Name="RefreshReport" Content="刷新" Click="RefreshReport_Click"/>
-                            </Grid>
-                            <CheckBox x:Name="ShowPerformanceSwitch" IsChecked="{Binding ShowPerformanceOverlay, Mode=TwoWay}"
-                                      IsEnabled="{Binding IsAppearanceEditable}">
-                                <TextBlock Text="在大屏显示性能监控浮层" FontSize="14"/>
-                            </CheckBox>
-                            <TextBlock Text="每秒显示界面帧率、CPU、内存、最长响应间隔及背景状态。帧率按界面动画回调统计。浮层与本地记录可分别开启。"
-                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-                            <StackPanel x:Name="TrialControls" DataContext="{x:Null}" IsVisible="False" Spacing="5" Margin="0,6,0,8">
-                                <TextBlock Text="性能测试" FontWeight="SemiBold" FontSize="14"/>
-                                <TextBlock Text="每分钟在本机保存一条记录，最小化或退出大屏时停止。"
-                                           TextWrapping="Wrap" FontSize="12" Opacity="0.8"/>
-                                <Button Content="{Binding ButtonText}" Click="ToggleTrial_Click"/>
-                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                            </StackPanel>
-                            <TextBlock x:Name="DiagnosticsTime" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-                            <WrapPanel IsEnabled="{Binding IsAppearanceEditable}">
-                                <Button Content="复制摘要" Click="CopyReport_Click" Margin="0,0,6,4"/>
-                                <Button Content="导出诊断包" Click="ExportDiagnostics_Click" Margin="0,0,0,4"/>
-                            </WrapPanel>
-                            <TextBlock Text="诊断包包含运行摘要、近期插件日志和本次或最近一次性能测试的摘要与逐分钟记录。仅保存到本机，分享前请检查内容。"
-                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-                            <TextBlock IsVisible="{Binding IsAppearanceLocked}" Text="复制或导出前，请先解锁外观与布局。"
-                                       TextWrapping="Wrap" FontSize="12"/>
-                            <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
-                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                            CornerRadius="8" Padding="14,12">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="运行状态" FontSize="15" FontWeight="SemiBold"/>
-                            <ItemsControl x:Name="DiagnosticsRuntime" ItemTemplate="{StaticResource DiagnosticRow}"/>
-                            <TextBlock Text="内存为整个 ClassIsland 进程的采样值。停顿统计仅记录大屏显示期间一至三十秒的界面响应间隔。"
-                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                            CornerRadius="8" Padding="14,12">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="背景与显示" FontSize="15" FontWeight="SemiBold"/>
-                            <ItemsControl x:Name="DiagnosticsDisplay" ItemTemplate="{StaticResource DiagnosticRow}"/>
-                        </StackPanel>
-                    </Border>
-                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                            CornerRadius="8" Padding="14,12">
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="设备与数据" FontSize="15" FontWeight="SemiBold"/>
-                            <ItemsControl x:Name="DiagnosticsDevices" ItemTemplate="{StaticResource DiagnosticRow}"/>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
 
                 <!-- 功能开关 -->
                 <Grid x:Name="SectionShowSwitches">
@@ -255,7 +194,7 @@
                             <TextBlock Text="显示吵闹计数" FontSize="14" VerticalAlignment="Center"/>
                         </StackPanel>
                     </CheckBox>
-                    <TextBlock Text="计数已暂停，可在「教室音量与吵闹计数」中恢复。" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock Text="计数已暂停，可在「记录参数」中恢复。" FontSize="12" TextWrapping="Wrap"
                                IsVisible="{Binding !RecordingEnabled}" Opacity="0.75"/>
                     <!-- 日期显示与其它大类同字号同图标，不再用灰色小字 -->
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -619,6 +558,69 @@
                 </StackPanel>
                 </Border>
 
+                <StackPanel x:Name="SectionDiagnostics" Spacing="10">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock x:Name="DiagnosticsHeading" Text="诊断中心" FontSize="17" FontWeight="Bold" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" x:Name="RefreshReport" Content="刷新" Click="RefreshReport_Click"/>
+                            </Grid>
+                            <CheckBox x:Name="ShowPerformanceSwitch" IsChecked="{Binding ShowPerformanceOverlay, Mode=TwoWay}"
+                                      IsEnabled="{Binding IsAppearanceEditable}">
+                                <TextBlock Text="在大屏显示性能监控浮层" FontSize="14"/>
+                            </CheckBox>
+                            <TextBlock Text="每秒显示界面帧率、CPU、内存、最长响应间隔及背景状态。帧率按界面动画回调统计。浮层与本地记录可分别开启。"
+                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                            <StackPanel x:Name="TrialControls" DataContext="{x:Null}" IsVisible="False" Spacing="5" Margin="0,6,0,8">
+                                <TextBlock Text="性能测试" FontWeight="SemiBold" FontSize="14"/>
+                                <TextBlock Text="每分钟在本机保存一条记录，最小化或退出大屏时停止。"
+                                           TextWrapping="Wrap" FontSize="12" Opacity="0.8"/>
+                                <Button Content="{Binding ButtonText}" Click="ToggleTrial_Click"/>
+                                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            </StackPanel>
+                            <TextBlock x:Name="DiagnosticsTime" FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                            <WrapPanel IsEnabled="{Binding IsAppearanceEditable}">
+                                <Button Content="复制摘要" Click="CopyReport_Click" Margin="0,0,6,4"/>
+                                <Button Content="导出诊断包" Click="ExportDiagnostics_Click" Margin="0,0,0,4"/>
+                            </WrapPanel>
+                            <TextBlock Text="诊断包包含运行摘要、近期插件日志和本次或最近一次性能测试的摘要与逐分钟记录。仅保存到本机，分享前请检查内容。"
+                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                            <TextBlock IsVisible="{Binding IsAppearanceLocked}" Text="复制或导出前，请先解锁「外观」。"
+                                       TextWrapping="Wrap" FontSize="12"/>
+                            <TextBlock x:Name="DiagnosticsExportStatus" FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="运行状态" FontSize="15" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="DiagnosticsRuntime" ItemTemplate="{StaticResource DiagnosticRow}"/>
+                            <TextBlock Text="内存为整个 ClassIsland 进程的采样值。停顿统计仅记录大屏显示期间一至三十秒的界面响应间隔。"
+                                       FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="背景与显示" FontSize="15" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="DiagnosticsDisplay" ItemTemplate="{StaticResource DiagnosticRow}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="8" Padding="14,12">
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="设备与数据" FontSize="15" FontWeight="SemiBold"/>
+                            <ItemsControl x:Name="DiagnosticsDevices" ItemTemplate="{StaticResource DiagnosticRow}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
                 <!-- 音量检测 -->
                 <Border x:Name="SectionVolume" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
@@ -627,7 +629,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Volume2}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="教室音量" FontSize="17" FontWeight="Bold"
+                        <TextBlock Text="音量检测" FontSize="17" FontWeight="Bold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
@@ -692,7 +694,7 @@
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <TextBlock Classes="icon" Text="{ci:LI Calculator}" FontSize="17"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="吵闹计数与记录参数" FontSize="17" FontWeight="Bold"
+                        <TextBlock Text="记录参数" FontSize="17" FontWeight="Bold"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
@@ -1010,7 +1012,7 @@
                                   Margin="20,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <TextBlock Classes="icon" Text="{ci:LI Hand}" FontSize="12"/>
-                                <TextBlock Text="点屏幕快速切换（连点七下）" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="同侧空白处连点七下切换" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </CheckBox>
                     </Grid>
