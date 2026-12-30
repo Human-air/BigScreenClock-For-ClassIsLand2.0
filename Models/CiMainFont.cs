@@ -9,7 +9,7 @@ namespace EveningSelfStudyClock.Models;
 public static class CiMainFont
 {
     /// <summary>CI 字体串只含它自己配置的字体，缺字时回退到系统中文字体。</summary>
-    public const string Fallback = "Microsoft YaHei UI, SimHei";
+    public const string Fallback = "Microsoft YaHei UI,Microsoft YaHei,SimHei,Noto Sans CJK SC,Segoe UI,Noto Sans,Arial";
 
     /// <summary>
     /// 从 CI 的 data 目录读 Settings.json 的 MainWindowFont，
@@ -45,7 +45,7 @@ public static class CiMainFont
         foreach (var part in raw.Split(','))
         {
             var name = part.Trim();
-            if (name.Length > 0) return $"{name}, {Fallback}";
+            if (name.Length > 0) return $"{name},{Fallback}";
         }
         return null;
     }

@@ -723,7 +723,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         "avares://EveningSelfStudyClock/Assets/Fonts/DSEG7Classic-Bold.ttf#DSEG7 Classic");
 
     /// <summary>读不到 CI 字体设置时的回退（原来的窗口字体）。</summary>
-    private const string DefaultClockFont = "Microsoft YaHei UI, SimHei, sans-serif";
+    private const string DefaultClockFont = CiMainFont.Fallback;
 
     /// <summary>进度条「已进行」部分颜色（深色，不透明）。</summary>
     public IBrush ProgressFillBrush => new SolidColorBrush(Color.Parse(ProgressColor));
@@ -848,10 +848,32 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     /// <summary>刷新时钟字体：重新读 CI 设置里的主界面字体（用户可能在 CI 里改过）。</summary>
     private void RefreshClockFont()
     {
-        var font = CiMainFont.ReadFontString(CiDataDir) ?? DefaultClockFont;
-        try { ClockFontFamily = FontFamily.Parse(font); }
-        catch { ClockFontFamily = FontFamily.Parse(DefaultClockFont); }
+        ClockFontFamily = ResolveClockFont(CiMainFont.ReadFontString(CiDataDir));
         OnPropertyChanged(nameof(ClockFontFamily));
+    }
+
+    // 小时、分秒和日期必须能从同一字体取得所有数字和冒号。仅在读设置时检查，不在走秒时测字。
+    internal static FontFamily ResolveClockFont(string? configured)
+    {
+        if (configured != null)
+        {
+            try
+            {
+                var family = FontFamily.Parse(configured);
+                if (SupportsClock(family, FontWeight.Bold) && SupportsClock(family, FontWeight.Normal))
+                    return family;
+            }
+            catch (Exception) { /* CI 配置的字体资源可能已被移除。 */ }
+        }
+        return FontFamily.Parse(DefaultClockFont);
+    }
+
+    private static bool SupportsClock(FontFamily family, FontWeight weight)
+    {
+        var face = new Typeface(family, FontStyle.Normal, weight).GlyphTypeface;
+        foreach (var character in "0123456789:")
+            if (!face.TryGetGlyph(character, out var glyph) || glyph == 0) return false;
+        return true;
     }
 
     /// <summary>音量条当前显示的进度（0-100）：由动画向采样得到的目标进度平滑逼近，绑到进度条 Value。</summary>

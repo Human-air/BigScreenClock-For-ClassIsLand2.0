@@ -5,7 +5,7 @@
              xmlns:cis="clr-namespace:ClassIsland.Core;assembly=ClassIsland.Core"
              xmlns:converters="using:Avalonia.Data.Converters"
              xmlns:views="clr-namespace:EveningSelfStudyClock.Views"
-             FontFamily="Microsoft YaHei,SimHei,sans-serif">
+             FontFamily="Microsoft YaHei,SimHei,Noto Sans CJK SC,Segoe UI,Noto Sans,Arial">
 
     <UserControl.Styles>
         <!-- 矢量图标：用 CI 自带的 Lucide 图标字体（写死的用 {ci:LI 图标名}，
@@ -111,12 +111,13 @@
                     <TextBlock x:Name="AlertDetailText" FontSize="16" Foreground="{Binding Chrome.TextBody}"
                                TextWrapping="NoWrap" VerticalAlignment="Center"/>
                 </ScrollViewer>
-                <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding CurrentDate}" FontSize="22" Foreground="{Binding FontColor}"
+                <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            TextElement.FontFamily="{Binding ClockFontFamily}" TextElement.Foreground="{Binding FontColor}">
+                    <TextBlock Text="{Binding CurrentDate}" FontSize="22" FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Right" IsVisible="{Binding ShowGregorianDate}"
                                PointerPressed="DateText_PointerPressed"/>
                     <!-- 农历行：只有显示模式包含农历时出现，永远在公历下面 -->
-                    <TextBlock Text="{Binding LunarDateText}" FontSize="18" Foreground="{Binding FontColor}"
+                    <TextBlock Text="{Binding LunarDateText}" FontSize="18" FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Right" IsVisible="{Binding ShowLunarDate}" Margin="0,2,0,0"
                                PointerPressed="DateText_PointerPressed"/>
                 </StackPanel>
