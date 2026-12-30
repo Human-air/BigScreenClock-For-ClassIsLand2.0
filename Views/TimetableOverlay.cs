@@ -245,25 +245,26 @@ public sealed class TimetableOverlay : Panel
         IsOpen = true;
         _backdrop.Layer = layer;
         _strip.VerticalAlignment = VerticalAlignment.Bottom;
-        var fade = new LinearGradientBrush
+        // 渐变只占文字上方的留白。按整条高度渐变时，左下计数会透到日期和课名里。
+        const double topPadding = 14;
+        _frost.OpacityMask = new LinearGradientBrush
         {
             StartPoint = RelativePoint.TopLeft,
-            EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, topPadding, RelativeUnit.Absolute),
             GradientStops = new GradientStops
             {
                 new(Colors.Transparent, 0),
-                new(Color.FromArgb(46, 0, 0, 0), .10),
-                new(Color.FromArgb(185, 0, 0, 0), .30),
-                new(Colors.Black, .56)
+                new(Color.FromArgb(46, 0, 0, 0), .25),
+                new(Color.FromArgb(209, 0, 0, 0), .75),
+                new(Colors.Black, 1)
             }
         };
-        _frost.OpacityMask = fade;
         DockPanel.SetDock(_date, Dock.Left);
         _lessons.Orientation = Orientation.Horizontal;
         _lessons.HorizontalAlignment = HorizontalAlignment.Center;
         _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
         _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
-        _content.Margin = new Thickness(12, 14, 6, 2);
+        _content.Margin = new Thickness(12, topPadding, 6, 2);
         _date.Margin = new Thickness(0, 0, 8, 24);
         RefreshAppearance();
         _displayDate = default;
