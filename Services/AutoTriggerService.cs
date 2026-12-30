@@ -1,10 +1,12 @@
 using Avalonia.Threading;
 using ClassIsland.Core.Abstractions.Services;
 using ClassIsland.Shared.Enums;
+using EveningSelfStudyClock.Helpers;
 using EveningSelfStudyClock.Models;
 using EveningSelfStudyClock.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace EveningSelfStudyClock.Services;
 
@@ -119,10 +121,20 @@ public class AutoTriggerService : BackgroundService
 
         if (currentState != TimeState.OnClass) return;
 
-        if (_settings.IsTargetCourse(subjectName))
-            _viewModel.ShowForTargetCourse();
-        else
-            _viewModel.HideForNonTargetCourse();
+        // 启动检查和运行中的切课事件共用此入口。失败时保留快照，避免心跳每秒重试。
+        try
+        {
+            if (_settings.IsTargetCourse(subjectName))
+                _viewModel.ShowForTargetCourse();
+            else
+                _viewModel.HideForNonTargetCourse();
+        }
+        catch (Exception ex)
+        {
+            BackgroundDiagnostics.Write("auto-trigger-failed", "action=update-window", ex);
+            _serviceProvider.GetService<ILogger<AutoTriggerService>>()?
+                .LogError(ex, "根据课程状态切换大屏时钟失败，已跳过本次触发。");
+        }
     }
 
     /// <summary>

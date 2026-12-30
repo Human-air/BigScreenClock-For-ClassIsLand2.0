@@ -15,7 +15,8 @@
         </Style>
         <!-- 只处理文字，模板中的档位和计数项也从大屏取同一份主题色。 -->
         <Style Selector="StackPanel#VolumePanel TextBlock, Viewbox#CounterStrip TextBlock, StackPanel#DateBlock TextBlock, StackPanel#HeaderLeft TextBlock, Viewbox#CourseInfoBox TextBlock, Border#ReminderPanel TextBlock">
-            <Setter Property="Effect" Value="{Binding $parent[views:ClockSurface].DataContext.TextHalo}"/>
+            <!-- 在编译时引用插件类型，避免运行时从宿主的默认加载上下文查找插件程序集。 -->
+            <Setter Property="Effect" Value="{Binding DataContext.TextHalo, RelativeSource={RelativeSource AncestorType={x:Type views:ClockSurface}}}"/>
         </Style>
         <!-- 翻牌质感那几层装饰色六位共用，统一从 VM 取一次；
              省得每个 FlipDigit 实例重复写五遍同样的绑定 -->

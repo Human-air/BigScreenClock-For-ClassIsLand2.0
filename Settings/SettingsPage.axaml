@@ -124,7 +124,7 @@
                             </CheckBox>
                             <TextBlock Text="每秒显示界面帧率、CPU、内存、最长响应间隔及背景状态。帧率按界面动画回调统计。浮层与本地记录可分别开启。"
                                        FontSize="12" Opacity="0.75" TextWrapping="Wrap"/>
-                            <StackPanel x:Name="TrialControls" IsVisible="False" Spacing="5" Margin="0,6,0,8">
+                            <StackPanel x:Name="TrialControls" DataContext="{x:Null}" IsVisible="False" Spacing="5" Margin="0,6,0,8">
                                 <TextBlock Text="性能测试" FontWeight="SemiBold" FontSize="14"/>
                                 <TextBlock Text="每分钟在本机保存一条记录，最小化或退出大屏时停止。"
                                            TextWrapping="Wrap" FontSize="12" Opacity="0.8"/>
