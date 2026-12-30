@@ -13,6 +13,13 @@
             <Setter Property="FontFamily" Value="{x:Static cis:AppBase.LucideIconsFontFamily}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
+        <!-- 四档共用同一对数刻度，阈值之间的约束由设置页在写入时处理。 -->
+        <Style Selector="Slider.volumeThreshold">
+            <Setter Property="Minimum" Value="-3"/>
+            <Setter Property="Maximum" Value="0"/>
+            <Setter Property="TickFrequency" Value="0.1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <!-- 更新说明的三种块（GitHub 上各版排版不统一，脚本里已归一成 heading / bullet / text）。
              先写通用样式、再写标题样式：同一控件两个类都命中时，后定义的覆盖先定义的。 -->
         <Style Selector="TextBlock.noteLine">
@@ -646,24 +653,20 @@
                           RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="安静" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <Slider Grid.Row="0" Grid.Column="1" Minimum="-3" Maximum="0" TickFrequency="0.1"
-                                Value="{Binding DecibelQuietThresholdIndex}" VerticalAlignment="Center"/>
-                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding DecibelQuietThresholdText}" FontSize="12" Padding="4" Width="70"/>
+                        <Slider x:Name="QuietThresholdSlider" Grid.Row="0" Grid.Column="1" Classes="volumeThreshold"/>
+                        <TextBox x:Name="QuietThresholdBox" Grid.Row="0" Grid.Column="2" FontSize="12" Padding="4" Width="70"/>
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="良好" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <Slider Grid.Row="1" Grid.Column="1" Minimum="{Binding GoodThresholdSliderMin}" Maximum="0" TickFrequency="0.1"
-                                Value="{Binding DecibelGoodThresholdIndex}" VerticalAlignment="Center"/>
-                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding DecibelGoodThresholdText}" FontSize="12" Padding="4" Width="70"/>
+                        <Slider x:Name="GoodThresholdSlider" Grid.Row="1" Grid.Column="1" Classes="volumeThreshold"/>
+                        <TextBox x:Name="GoodThresholdBox" Grid.Row="1" Grid.Column="2" FontSize="12" Padding="4" Width="70"/>
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="一般" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <Slider Grid.Row="2" Grid.Column="1" Minimum="{Binding NormalThresholdSliderMin}" Maximum="0" TickFrequency="0.1"
-                                Value="{Binding DecibelNormalThresholdIndex}" VerticalAlignment="Center"/>
-                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding DecibelNormalThresholdText}" FontSize="12" Padding="4" Width="70"/>
+                        <Slider x:Name="NormalThresholdSlider" Grid.Row="2" Grid.Column="1" Classes="volumeThreshold"/>
+                        <TextBox x:Name="NormalThresholdBox" Grid.Row="2" Grid.Column="2" FontSize="12" Padding="4" Width="70"/>
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="吵闹" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <Slider Grid.Row="3" Grid.Column="1" Minimum="{Binding NoisyThresholdSliderMin}" Maximum="0" TickFrequency="0.1"
-                                Value="{Binding DecibelNoisyThresholdIndex}" VerticalAlignment="Center"/>
-                        <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding DecibelNoisyThresholdText}" FontSize="12" Padding="4" Width="70"/>
+                        <Slider x:Name="NoisyThresholdSlider" Grid.Row="3" Grid.Column="1" Classes="volumeThreshold"/>
+                        <TextBox x:Name="NoisyThresholdBox" Grid.Row="3" Grid.Column="2" FontSize="12" Padding="4" Width="70"/>
                         <TextBlock Grid.Row="4" Grid.Column="0" Text="采样间隔" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                         <Slider Grid.Row="4" Grid.Column="1" Value="{Binding SamplingIntervalSeconds}"
@@ -671,7 +674,7 @@
                         <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding SamplingIntervalSecondsText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="72" TextAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock Grid.Row="5" Grid.ColumnSpan="3"
-                                   Text="阈值建议从小到大填写。采样间隔在下次启动监听时生效，表示麦克风每采集多长一段音频算一次读数（0.2 秒 = 每秒 5 次）"
+                                   Text="四档共用同一刻度，后一档的阈值不能低于前一档。采样间隔在下次启动监听时生效，表示麦克风每采集多长一段音频算一次读数（0.2 秒 = 每秒 5 次）"
                                    FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                    TextWrapping="Wrap"/>
                     </Grid>

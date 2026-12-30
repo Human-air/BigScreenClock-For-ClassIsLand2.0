@@ -120,6 +120,10 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         SetupNavigation();
         IndexSettingLabels();
         _settings = Plugin.Settings!;
+        ConnectThreshold(NoiseLevel.Quiet, QuietThresholdSlider, QuietThresholdBox);
+        ConnectThreshold(NoiseLevel.Good, GoodThresholdSlider, GoodThresholdBox);
+        ConnectThreshold(NoiseLevel.Normal, NormalThresholdSlider, NormalThresholdBox);
+        ConnectThreshold(NoiseLevel.Noisy, NoisyThresholdSlider, NoisyThresholdBox);
         _earthquakePluginAvailable = CheckEarthquakePlugin();
         _earthquakeCheck.Tick += RefreshEarthquakeAvailability;
         try { _clockViewModel = Plugin.ServiceProvider?.GetService<FullScreenClockViewModel>(); } catch { }
@@ -144,6 +148,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             _previewSurface?.ResumeVisualWork();
             HookPositionLimits();
             HookLayoutSliders();
+            NotifyThresholdsChanged();
             SubscribeSharedEvents();
             if (Category == DiagnosticsCategory) RefreshDiagnostics();
             if (ShowCameraReminder && CameraDevices.Count == 0) _ = LoadCameraDevicesAsync();
@@ -1446,133 +1451,75 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         catch { }
     }
 
-    // ===== 分贝阈值（滑块用对数刻度 0.001~1.0，也支持直接填数字） =====
+    // ===== 教室音量阈值 =====
 
-    // 对数刻度：Slider 范围 -3~0 映射阈值 0.001~1.0（阈值 = 10^index）。
-    // 低值区（0.04~0.14）在线性滑块上挤成一团，对数刻度才能精细拖动。
-    // 递增联动：安静 < 良好 < 一般 < 吵闹 必须依次递增——后一级滑块的最小值
-    // 就是前一级的当前值（对数刻度），保证永远有序。
-    private const double ThresholdSliderMin = -3.0;
-    private const double ThresholdSliderMax = 0.0;
+    // 四个滑块的 -3 到 0 均对应 RMS 0.001 到 1，低值区仍能精细调整。
     private const double ThresholdMin = 0.001;
     private const double ThresholdMax = 1.0;
-
-    // 动态滑块最小值（对数刻度），供 XAML 上 良好/一般/吵闹 Slider 的 Minimum 绑定。
-    // 例如安静设为 0.01，良好的可拖范围就变成 0.01~1.00。
-    public double GoodThresholdSliderMin => Math.Log10(_settings.DecibelQuietThreshold);
-    public double NormalThresholdSliderMin => Math.Log10(_settings.DecibelGoodThreshold);
-    public double NoisyThresholdSliderMin => Math.Log10(_settings.DecibelNormalThreshold);
-
     private bool _syncingThresholds;
 
-    public double DecibelQuietThresholdIndex
+    private void ConnectThreshold(NoiseLevel level, Slider slider, TextBox box)
     {
-        get => Math.Log10(_settings.DecibelQuietThreshold);
-        set
+        slider.ValueChanged += (_, e) =>
         {
-            if (_syncingThresholds) return;
-            _settings.DecibelQuietThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
-        }
-    }
-    public double DecibelGoodThresholdIndex
-    {
-        get => Math.Log10(_settings.DecibelGoodThreshold);
-        set
+            if (!_syncingThresholds && IsLoaded) SetThreshold(level, Math.Pow(10, e.NewValue));
+        };
+
+        // 输入完整小数后再提交，避免刚输入 0 就被改成前一档的值。
+        void Commit()
         {
-            if (_syncingThresholds) return;
-            _settings.DecibelGoodThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
+            // 只点进又离开时，保留滑块设置的小数精度。
+            if (box.Text == Math.Pow(10, slider.Value).ToString("F4")) return;
+            if (double.TryParse(box.Text, out var value) && double.IsFinite(value))
+                SetThreshold(level, value);
+            else
+                NotifyThresholdsChanged();
         }
-    }
-    public double DecibelNormalThresholdIndex
-    {
-        get => Math.Log10(_settings.DecibelNormalThreshold);
-        set
+
+        box.LostFocus += (_, _) => Commit();
+        box.KeyDown += (_, e) =>
         {
-            if (_syncingThresholds) return;
-            _settings.DecibelNormalThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
-        }
-    }
-    public double DecibelNoisyThresholdIndex
-    {
-        get => Math.Log10(_settings.DecibelNoisyThreshold);
-        set
-        {
-            if (_syncingThresholds) return;
-            _settings.DecibelNoisyThreshold = Math.Clamp(Math.Pow(10, value), ThresholdMin, ThresholdMax);
-            ClampThresholds();
-            NotifyThresholdsChanged();
-        }
+            if (e.Key != Key.Enter) return;
+            Commit();
+            e.Handled = true;
+        };
     }
 
-    public string DecibelQuietThresholdText
+    private void SetThreshold(NoiseLevel level, double value)
     {
-        get => _settings.DecibelQuietThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelQuietThresholdText), value, v => _settings.DecibelQuietThreshold = v); }
-    }
-    public string DecibelGoodThresholdText
-    {
-        get => _settings.DecibelGoodThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelGoodThresholdText), value, v => _settings.DecibelGoodThreshold = v); }
-    }
-    public string DecibelNormalThresholdText
-    {
-        get => _settings.DecibelNormalThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelNormalThresholdText), value, v => _settings.DecibelNormalThreshold = v); }
-    }
-    public string DecibelNoisyThresholdText
-    {
-        get => _settings.DecibelNoisyThreshold.ToString("F4");
-        set { SetThreshold(nameof(DecibelNoisyThresholdText), value, v => _settings.DecibelNoisyThreshold = v); }
+        if (_syncingThresholds || !double.IsFinite(value)) return;
+
+        // 拖动和手输共用同一规则。下调止于前一档，上调时只推高被超过的档位。
+        value = Math.Clamp(value, ThresholdMin, ThresholdMax);
+        var quiet = level == NoiseLevel.Quiet ? value : _settings.DecibelQuietThreshold;
+        var good = Math.Max(quiet, level == NoiseLevel.Good ? value : _settings.DecibelGoodThreshold);
+        var normal = Math.Max(good, level == NoiseLevel.Normal ? value : _settings.DecibelNormalThreshold);
+        var noisy = Math.Max(normal, level == NoiseLevel.Noisy ? value : _settings.DecibelNoisyThreshold);
+
+        // 从高到低写入，避免监听端在联动过程中读到倒置的阈值。
+        if (_settings.DecibelNoisyThreshold != noisy) _settings.DecibelNoisyThreshold = noisy;
+        if (_settings.DecibelNormalThreshold != normal) _settings.DecibelNormalThreshold = normal;
+        if (_settings.DecibelGoodThreshold != good) _settings.DecibelGoodThreshold = good;
+        if (_settings.DecibelQuietThreshold != quiet) _settings.DecibelQuietThreshold = quiet;
+        NotifyThresholdsChanged();
     }
 
-    private void SetThreshold(string propName, string value, Action<double> setter)
-    {
-        if (_syncingThresholds) return;
-        if (double.TryParse(value, out var v))
-        {
-            setter(Math.Clamp(v, ThresholdMin, ThresholdMax));
-            ClampThresholds();
-            NotifyThresholdsChanged();
-        }
-    }
-
-    /// <summary>
-    /// 链式约束：强制 安静 ≤ 良好 ≤ 一般 ≤ 吵闹。后一级若低于前一级则被钳回前一级的值，
-    /// 保证拖动/填数后阈值永远递增有序。
-    /// </summary>
-    private void ClampThresholds()
-    {
-        _settings.DecibelGoodThreshold = Math.Max(_settings.DecibelGoodThreshold, _settings.DecibelQuietThreshold);
-        _settings.DecibelNormalThreshold = Math.Max(_settings.DecibelNormalThreshold, _settings.DecibelGoodThreshold);
-        _settings.DecibelNoisyThreshold = Math.Max(_settings.DecibelNoisyThreshold, _settings.DecibelNormalThreshold);
-    }
-
-    /// <summary>
-    /// 阈值相关属性统一通知：四个文本框、四个滑块位置、以及后一级滑块的 Minimum。
-    /// </summary>
     private void NotifyThresholdsChanged()
     {
-        // 先更新滑块下限，再显示新值。批量下调时，旧下限会把建议值钳回并通过双向绑定写回。
+        // 连续越界时存储的值可能没变，仍须把滑块和输入框一起还原到实际值。
+        static void Sync(Slider slider, TextBox box, double value)
+        {
+            slider.Value = Math.Log10(value);
+            box.Text = value.ToString("F4");
+        }
+
         _syncingThresholds = true;
         try
         {
-            OnPropertyChanged(nameof(GoodThresholdSliderMin));
-            OnPropertyChanged(nameof(NormalThresholdSliderMin));
-            OnPropertyChanged(nameof(NoisyThresholdSliderMin));
-            OnPropertyChanged(nameof(DecibelQuietThresholdIndex));
-            OnPropertyChanged(nameof(DecibelGoodThresholdIndex));
-            OnPropertyChanged(nameof(DecibelNormalThresholdIndex));
-            OnPropertyChanged(nameof(DecibelNoisyThresholdIndex));
-            OnPropertyChanged(nameof(DecibelQuietThresholdText));
-            OnPropertyChanged(nameof(DecibelGoodThresholdText));
-            OnPropertyChanged(nameof(DecibelNormalThresholdText));
-            OnPropertyChanged(nameof(DecibelNoisyThresholdText));
+            Sync(QuietThresholdSlider, QuietThresholdBox, _settings.DecibelQuietThreshold);
+            Sync(GoodThresholdSlider, GoodThresholdBox, _settings.DecibelGoodThreshold);
+            Sync(NormalThresholdSlider, NormalThresholdBox, _settings.DecibelNormalThreshold);
+            Sync(NoisyThresholdSlider, NoisyThresholdBox, _settings.DecibelNoisyThreshold);
         }
         finally { _syncingThresholds = false; }
     }
