@@ -51,5 +51,19 @@ public sealed class ClockBrushes
 
     public static ClockBrushes From(ClockThemePalette palette) => new(palette);
 
+    /// <summary>按圆底的 sRGB 相对亮度选对比度较高的黑字或白字。半透明色先叠到课表底色上。</summary>
+    internal static IBrush BadgeText(ISolidColorBrush fill, bool light)
+    {
+        var color = fill.Color;
+        var alpha = color.A / 255d * fill.Opacity;
+        double Linear(byte channel)
+        {
+            var s = channel / 255d * alpha + (light ? 1 - alpha : 0);
+            return s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        var luminance = 0.2126 * Linear(color.R) + 0.7152 * Linear(color.G) + 0.0722 * Linear(color.B);
+        return (luminance + 0.05) / 0.05 >= 1.05 / (luminance + 0.05) ? Brushes.Black : Brushes.White;
+    }
+
     private static IBrush Solid(string hex) => new SolidColorBrush(Color.Parse(hex));
 }

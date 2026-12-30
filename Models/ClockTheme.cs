@@ -36,10 +36,10 @@ public sealed class ClockThemePalette
     /// <summary>文本块 / 弹幕</summary>
     public required string TextBody { get; init; }
 
-    /// <summary>各副标题（颜文字、日期副标题）</summary>
+    /// <summary>已结束的课名和课表主刻度</summary>
     public required string TextSecondary { get; init; }
 
-    /// <summary>右上角日期</summary>
+    /// <summary>弱化文字（不用于日期或档位）</summary>
     public required string TextMuted { get; init; }
 
     /// <summary>按钮前景 / 免责声明</summary>
@@ -48,7 +48,7 @@ public sealed class ClockThemePalette
     /// <summary>倒计时文字</summary>
     public required string Countdown { get; init; }
 
-    /// <summary>音量条分段刻度</summary>
+    /// <summary>课表辅助刻度</summary>
     public required string Divider { get; init; }
 
     /// <summary>底部两个按钮的前景（配合按钮自身 0.5 的不透明度，要比正文更实一些）</summary>
@@ -69,7 +69,7 @@ public sealed class ClockThemePalette
     /// <summary>记录规则浮层文字</summary>
     public required string PopupText { get; init; }
 
-    /// <summary>音量条轨道 / 课程进度带底色</summary>
+    /// <summary>课程进度带底色</summary>
     public required string VolumeTrack { get; init; }
 
     /// <summary>设置页预览里音量块与进度带的容器底色（只用于预览）</summary>
@@ -117,7 +117,7 @@ public static class ClockTheme
         IsLight = false,
         TextPrimary = "#FFFFFF",
         TextBody = "#DDFFFFFF",
-        TextSecondary = "#AAFFFFFF",
+        TextSecondary = "#CCFFFFFF",
         TextMuted = "#66FFFFFF",
         TextFaint = "#40FFFFFF",
         Countdown = "#FFFFDD",
@@ -135,7 +135,7 @@ public static class ClockTheme
         BackgroundColor = "#000000",
         FontColor = "#FFFFFF",
         CourseInfoColor = "#88CCFF",
-        NoiseTitleColor = "#BBFFFFFF",
+        NoiseTitleColor = "#FFFFFF",
         ProgressColor = "#4FC3F7",
         RainColor = "#7FD4FF",
     };
@@ -146,10 +146,10 @@ public static class ClockTheme
         IsLight = true,
         TextPrimary = "#000000",
         TextBody = "#DD000000",
-        TextSecondary = "#99000000",
+        TextSecondary = "#C0000000",
         TextMuted = "#66000000",
         TextFaint = "#40000000",
-        Countdown = "#8A6D00",
+        Countdown = "#775600",
         Divider = "#55000000",
         // 按钮文字与图标：同上，这里用浅色底片，柔光是白的
         ButtonForeground = "#000000",
@@ -163,7 +163,7 @@ public static class ClockTheme
         BackgroundColor = "#FFFFFF",
         FontColor = "#000000",
         CourseInfoColor = "#1565C0",
-        NoiseTitleColor = "#99000000",
+        NoiseTitleColor = "#000000",
         ProgressColor = "#0288D1",
         RainColor = "#0277BD",
     };

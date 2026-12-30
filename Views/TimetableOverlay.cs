@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.VisualTree;
 using ClassIsland.Core;
 using ClassIsland.Core.Icons;
 using EveningSelfStudyClock.Helpers;
@@ -476,18 +477,33 @@ public sealed class TimetableOverlay : Panel
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                 IsHitTestVisible = false
             };
-            // 和 CI 的强调色按钮共用底色与对比文字，切换外观色时自动更新。
+            // 外观色可能整支替换，也可能由 CI 就地更新同一支画刷。
+            SolidColorBrush? watched = null;
+            void UpdateText()
+            {
+                if (_badge.Background is ISolidColorBrush fill)
+                    glyph.Foreground = ClockBrushes.BadgeText(fill, _badge.ActualThemeVariant == ThemeVariant.Light);
+            }
+            void OnAccentChanged(object? sender, AvaloniaPropertyChangedEventArgs e) => UpdateText();
+            void StopWatching()
+            {
+                if (watched != null) watched.PropertyChanged -= OnAccentChanged;
+                watched = null;
+            }
             void SyncAccent()
             {
-                IBrush Resolve(string key, string fallback, IBrush defaultBrush)
-                {
-                    if (_badge.TryFindResource(key, out var value) && value is IBrush primary) return primary;
-                    return _badge.TryFindResource(fallback, out value) && value is IBrush brush ? brush : defaultBrush;
-                }
-                _badge.Background = Resolve("AccentFillColorDefaultBrush", "AccentButtonBackground", Brushes.RoyalBlue);
-                glyph.Foreground = Resolve("TextOnAccentFillColorPrimaryBrush", "AccentButtonForeground", Brushes.White);
+                if (!_badge.IsAttachedToVisualTree()) return;
+                StopWatching();
+                _badge.Background = _badge.TryFindResource("AccentFillColorDefaultBrush", out var value)
+                    && value is ISolidColorBrush accent ? accent
+                    : _badge.TryFindResource("AccentButtonBackground", out value) && value is ISolidColorBrush fallback
+                        ? fallback : Brushes.RoyalBlue;
+                watched = _badge.Background as SolidColorBrush;
+                if (watched != null) watched.PropertyChanged += OnAccentChanged;
+                UpdateText();
             }
             _badge.AttachedToVisualTree += (_, _) => SyncAccent();
+            _badge.DetachedFromVisualTree += (_, _) => StopWatching();
             _badge.ActualThemeVariantChanged += (_, _) => SyncAccent();
             ((IResourceHost)_badge).ResourcesChanged += (_, _) => SyncAccent();
             Child = null;

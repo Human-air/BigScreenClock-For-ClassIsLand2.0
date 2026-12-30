@@ -56,7 +56,7 @@ public partial class AboutPopupWindow : Window
         //   五位（如 1.1.1.10.6）= 本机开发版，构建时自动盖号，不对外发布；
         //   四位一律是正式版（第 4 位非 0 也是正式版）。
         VersionNumberText.Text = $"版本号：{PluginVersionText}";
-        var (type, color) = VersionKind(PluginVersionText);
+        var (type, color) = VersionKind(PluginVersionText, light);
         VersionTypeText.Text = type;
         VersionTypeText.Foreground = new SolidColorBrush(Color.Parse(color));
 
@@ -100,7 +100,7 @@ public partial class AboutPopupWindow : Window
 
         var title = light ? Color.FromRgb(0x14, 0x14, 0x14) : Colors.White;
         var body = light ? Color.FromArgb(0xCC, 0x14, 0x14, 0x14) : Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF);
-        var faint = light ? Color.FromArgb(0x66, 0x00, 0x00, 0x00) : Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF);
+        var faint = light ? Color.FromArgb(0xAA, 0x00, 0x00, 0x00) : Color.FromArgb(0xAA, 0xFF, 0xFF, 0xFF);
         var link = light ? Color.FromRgb(0x00, 0x66, 0xCC) : Color.FromRgb(0x6C, 0xB6, 0xFF);
         var divider = light ? Color.FromArgb(0x40, 0x00, 0x00, 0x00) : Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF);
 
@@ -115,11 +115,11 @@ public partial class AboutPopupWindow : Window
     }
 
     /// <summary>版本类型徽标：五位 = 开发版；四位一律正式版（第 4 位非 0 也是正式版）。</summary>
-    private static (string Text, string Color) VersionKind(string version)
+    private static (string Text, string Color) VersionKind(string version, bool light)
     {
         var parts = version.Split('.');
-        if (parts.Length >= 5) return ("开发版", "#ff9800");
-        return ("正式版", "#4caf50");
+        if (parts.Length >= 5) return ("开发版", light ? "#914900" : "#ffad42");
+        return ("正式版", light ? "#206130" : "#71d882");
     }
 
     private static void OpenUrl(string url)

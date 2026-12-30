@@ -18,34 +18,20 @@ public static class LevelSlotCalculator
         _ => 4
     };
 
-    /// <summary>五档色（ARGB，按吵闹程度：绿→黄绿→黄→橙→红），用于轨道填充（实心色块，两套主题共用）。</summary>
+    // 轨道和统计图共用。浅底的黄、黄绿需要比深底更深，才能看清条的终点。
     public static readonly uint[] SlotColors =
-        { 0xFF4CAF50, 0xFFAED581, 0xFFFFDE02, 0xFFFF9933, 0xFFFF5555 };
+        { 0xFF65E891, 0xFFC0F572, 0xFFFFDE02, 0xFFFFAB53, 0xFFFF8080 };
+    private static readonly uint[] SlotColorsLight =
+        { 0xFF00632F, 0xFF435F00, 0xFF805400, 0xFF963B00, 0xFFA51422 };
 
-    /// <summary>
-    /// 「一般」未达到时的档位文字色（两套主题共用）：与达到时的亮黄同色相、压暗一档，
-    /// 让达到一般与未达到一般一眼能分开。
-    /// </summary>
-    public const uint NormalUnreachedColor = 0xFFB58900;
-
-    /// <summary>五档文字色（**未达到**该档时，黑暗主题）：沿用轨道填充色，只有「一般」换成压暗琥珀。</summary>
+    // 非当前档降低饱和度，保留不透明文字。直接降低透明度会让壁纸的颜色透进笔画。
     public static readonly uint[] SlotTextColorsDark =
-        { 0xFF4CAF50, 0xFFAED581, NormalUnreachedColor, 0xFFFF9933, 0xFFFF5555 };
-
-    /// <summary>
-    /// 五档文字色（**未达到**该档时，明亮主题）：原色里的黄绿/黄在白底上几乎看不见，同色相压暗一档。
-    /// </summary>
+        { 0xFFADE6BE, 0xFFD1E7A9, 0xFFF3DC98, 0xFFFFCE9E, 0xFFFFB3B3 };
     public static readonly uint[] SlotTextColorsLight =
-        { 0xFF2E7D32, 0xFF9E9D24, NormalUnreachedColor, 0xFFC2610A, 0xFFC62828 };
+        { 0xFF256139, 0xFF506129, 0xFF755B18, 0xFF85421C, 0xFF8D343C };
 
-    /// <summary>五档文字色（未达到）：按主题取一版。</summary>
     public static uint[] SlotTextColors(bool light) => light ? SlotTextColorsLight : SlotTextColorsDark;
 
-    /// <summary>
-    /// 当前档位（**已达到**）的强调色。只有「一般」单独给一支亮黄，让达到一般与未达到一般
-    /// 一眼能分开（未达到是压暗的琥珀，达到是亮黄）；其余四档与未达到时同色，
-    /// 靠透明度与字号区分就够了。
-    /// </summary>
-    public static uint ReachedColorOf(int slot, bool light)
-        => slot == 2 ? SlotColors[2] : SlotTextColors(light)[slot];
+    /// <summary>当前档的文字、右侧状态和填充条使用同一色。</summary>
+    public static uint ReachedColorOf(int slot, bool light) => (light ? SlotColorsLight : SlotColors)[slot];
 }

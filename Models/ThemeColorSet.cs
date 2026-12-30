@@ -12,7 +12,7 @@ public sealed class ThemeColorSet
     public string Background { get; set; } = "#000000";
     public string Font { get; set; } = "#FFFFFF";
     public string CourseInfo { get; set; } = "#88CCFF";
-    public string NoiseTitle { get; set; } = "#BBFFFFFF";
+    public string NoiseTitle { get; set; } = "#FFFFFF";
     public string Progress { get; set; } = "#4FC3F7";
     public string Rain { get; set; } = "#7FD4FF";
 

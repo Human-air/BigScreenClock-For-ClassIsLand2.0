@@ -316,7 +316,7 @@ public sealed class ReleaseNote
     [JsonIgnore]
     public IBrush BadgeBrush => Prerelease ? TestBadgeBrush : ReleaseBadgeBrush;
 
-    private static readonly IBrush TestBadgeBrush = new SolidColorBrush(Color.Parse("#c2740a"));
+    private static readonly IBrush TestBadgeBrush = new SolidColorBrush(Color.Parse("#914900"));
     private static readonly IBrush ReleaseBadgeBrush = new SolidColorBrush(Color.Parse("#2e7d32"));
 }
 

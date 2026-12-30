@@ -74,20 +74,13 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     // 五档高亮、右侧状态、填充色全部以 AnimatedProgress 反推出的 CurrentSlot 为唯一源，避免不同步。
     private static readonly string[] SlotNames = NoiseLevelDisplay.SlotNames;
 
-    /// <summary>五档轨道填充色：静态缓存，避免每次刷新都新建 SolidColorBrush（会让控件反复失效重绘、观感发顿）。</summary>
-    private static readonly IBrush[] SlotBrushes = BuildSlotBrushes(LevelSlotCalculator.SlotColors);
-
     /// <summary>五档文字色（未达到该档）：深色 / 明亮两套（明亮用压暗版，白底上才看得清）。</summary>
     private static readonly IBrush[] SlotTextBrushesDark = BuildSlotBrushes(LevelSlotCalculator.SlotTextColors(false));
     private static readonly IBrush[] SlotTextBrushesLight = BuildSlotBrushes(LevelSlotCalculator.SlotTextColors(true));
 
-    /// <summary>五档文字色（已到达该档）：只有「一般」与未达到时不同（亮黄 vs 压暗琥珀）。</summary>
+    /// <summary>当前档位和填充条共用缓存的强调色。</summary>
     private static readonly IBrush[] SlotReachedBrushesDark = BuildReachedBrushes(false);
     private static readonly IBrush[] SlotReachedBrushesLight = BuildReachedBrushes(true);
-
-    /// <summary>非当前档位文字的淡化程度：浅底上要比深底淡得少，否则整排字糊在背景里。</summary>
-    private const double SlotFadeDark = 0.35;
-    private const double SlotFadeLight = 0.5;
 
     /// <summary>逐档取「已达到」色（<see cref="LevelSlotCalculator.ReachedColorOf"/>）。</summary>
     private static IBrush[] BuildReachedBrushes(bool light)
@@ -687,7 +680,21 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public string FontColor => _settings.FontColor;
     public string ProgressColor => _settings.ProgressColor;
     public string CourseInfoColor => _settings.CourseInfoColor;
-    public string NoiseTitleColor => _settings.NoiseTitleColor;
+    // 旧版的默认标题自带透明度。仅替换这两种旧默认值，不改写手选颜色。
+    public string NoiseTitleColor
+    {
+        get
+        {
+            var title = _settings.NoiseTitleColor;
+            if (string.Equals(title, "#BBFFFFFF", StringComparison.OrdinalIgnoreCase)) return "#FFFFFF";
+            return title == "#99000000" ? "#000000" : title;
+        }
+    }
+
+    // 阴影只跟随小块文字，避免把频繁重绘的音量进度条或整块大屏放入滤镜图层。
+    private static readonly IEffect LightHalo = new ImmutableDropShadowEffect(0, 0, 2, Colors.White, 1);
+    private static readonly IEffect DarkHalo = new ImmutableDropShadowEffect(0, 0, 2, Colors.Black, 1);
+    public IEffect? TextHalo => !_settings.BackgroundEnabled ? null : Chrome.IsLight ? LightHalo : DarkHalo;
 
     /// <summary>降水提醒色：不再可调，按当前天气码的强度取固定蓝（雪取蓝白）。</summary>
     public string RainColor => WeatherPalette.RainReminderColor(_weatherCode, Chrome.IsLight);
@@ -763,6 +770,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         Chrome = ClockBrushes.From(ClockThemeApplier.ResolvePalette(_settings, CiIsDark));
         OnPropertyChanged(nameof(Chrome));
+        OnPropertyChanged(nameof(TextHalo));
         OnPropertyChanged(nameof(NoiseLevelTrackBrush));
         OnPropertyChanged(nameof(ProgressTrackBrush));
         OnPropertyChanged(nameof(WeatherBrush));   // 非降水天气的天气块用主题正文色，换主题要跟着变
@@ -811,15 +819,15 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CountNoisyForeground));
     }
 
-    /// <summary>档位文字：换主题时同时换「未达到/已达到」两色与淡化程度（浅底要淡得少些）。</summary>
+    /// <summary>主题变化时同步更新五档文字和当前进度，不必等到音量跨档。</summary>
     private void ApplySlotTheme()
     {
         var light = Chrome.IsLight;
         var brushes = light ? SlotTextBrushesLight : SlotTextBrushesDark;
         var reached = light ? SlotReachedBrushesLight : SlotReachedBrushesDark;
-        var fade = light ? SlotFadeLight : SlotFadeDark;
         for (var i = 0; i < _noiseLevelSlots.Count; i++)
-            _noiseLevelSlots[i].SetStyle(brushes[i], reached[i], fade);
+            _noiseLevelSlots[i].SetStyle(brushes[i], reached[i]);
+        OnPropertyChanged(nameof(NoiseLevelFillBrush));
         OnPropertyChanged(nameof(NoiseLevelTextBrush));
     }
 
@@ -871,10 +879,12 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     public ObservableCollection<NoiseLevelSlotItem> NoiseLevelSlots => _noiseLevelSlots;
 
     /// <summary>音量条轨道填充色：随当前档位可变（绿→黄→红），取缓存的画刷实例。</summary>
-    public IBrush NoiseLevelFillBrush => SlotBrushes[CurrentSlot];
+    public IBrush NoiseLevelFillBrush => NoiseLevelTextBrush;
 
-    /// <summary>音量条轨道底色 / 课程进度带 track 底色（随主题翻转，与进度带共用同一画刷实例）。</summary>
-    public IBrush NoiseLevelTrackBrush => Chrome.VolumeTrack;
+    // 音量条使用实色轨道，避免透出的壁纸和进度同色。底部课程进度带仍使用原来的颜色。
+    private static readonly IBrush MeterTrackDark = new SolidColorBrush(Color.Parse("#354D64"));
+    private static readonly IBrush MeterTrackLight = new SolidColorBrush(Color.Parse("#B5C5D6"));
+    public IBrush NoiseLevelTrackBrush => Chrome.IsLight ? MeterTrackLight : MeterTrackDark;
 
     /// <summary>档位变化时：刷新当前档位文字高亮 + 轨道填充色 + 右侧状态文字（全部同一档位源）。</summary>
     private void UpdateNoiseLevelSlots()

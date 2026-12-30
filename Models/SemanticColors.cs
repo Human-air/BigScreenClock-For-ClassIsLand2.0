@@ -7,44 +7,32 @@ namespace EveningSelfStudyClock.Models;
 /// </summary>
 public static class SemanticColors
 {
-    /// <summary>
-    /// 「一般」计数与「正在记录：一般」提示的颜色：与音量条「一般」档**达到时**的档位文字同色
-    /// （<see cref="EveningSelfStudyClock.ViewModels.LevelSlotCalculator.ReachedColorOf"/>，即填充色第 3 项），
-    /// 两套主题同一支亮黄；未达到一般时档位文字是压暗的琥珀，两者不会混淆。
-    /// 注意它本身很亮，#FFDE02 当文字放白底上对比度不足，改前先看真机。
-    /// </summary>
-    public static string CountNormalHex(bool light) => "#FFDE02";
+    /// <summary>浅色底用深琥珀，深色底用亮黄，与音量条当前「一般」档同色。</summary>
+    public static string CountNormalHex(bool light) => light ? "#805400" : "#FFDE02";
 
-    /// <summary>「吵闹」计数与「正在记录：吵闹」提示的红色。</summary>
-    public static string CountNoisyHex(bool light) => light ? "#C62828" : "#FF5555";
+    /// <summary>「吵闹」计数与正在记录提示。</summary>
+    public static string CountNoisyHex(bool light) => light ? "#A51422" : "#FF8080";
 
-    /// <summary>
-    /// 地震提醒的等级色：按**本地烈度**分档，分档区间取自地震预警插件的 IntensityToColorConverter
-    /// （≤2 蓝 / ≤4 黄 / ≤6 橙 / &gt;6 红）；浅底上换成同色相的压暗版（与预警等级色同一套处理）。
-    /// </summary>
-    public static string EarthquakeHex(double intensity, bool light) => (intensity, light) switch
+    /// <summary>地震提醒按本地烈度分档，与天气预警共用四种等级色。</summary>
+    public static string EarthquakeHex(double intensity, bool light) => intensity switch
     {
-        (<= 2, false) => "#55AAFF",
-        (<= 2, true) => "#1976D2",
-        (<= 4, false) => "#FFDD44",
-        (<= 4, true) => "#B58900",
-        (<= 6, false) => "#FF9933",
-        (<= 6, true) => "#E06C00",
-        (_, false) => "#FF5555",
-        (_, true) => "#D32F2F",
+        <= 2 => Blue(light),
+        <= 4 => Yellow(light),
+        <= 6 => Orange(light),
+        _ => Red(light),
     };
 
-    /// <summary>预警等级色（蓝/黄/橙/红）；等级未知返回 null（调用方用主题正文色兜底）。</summary>
-    public static string? AlertHex(string? level, bool light) => (level, light) switch
+    public static string? AlertHex(string? level, bool light) => level switch
     {
-        ("蓝色", false) => "#55AAFF",
-        ("蓝色", true) => "#1976D2",
-        ("黄色", false) => "#FFDD44",
-        ("黄色", true) => "#B58900",
-        ("橙色", false) => "#FF9933",
-        ("橙色", true) => "#E06C00",
-        ("红色", false) => "#FF5555",
-        ("红色", true) => "#D32F2F",
+        "蓝色" => Blue(light),
+        "黄色" => Yellow(light),
+        "橙色" => Orange(light),
+        "红色" => Red(light),
         _ => null,
     };
+
+    private static string Blue(bool light) => light ? "#07529E" : "#80C5FF";
+    private static string Yellow(bool light) => light ? "#775600" : "#FFDD44";
+    private static string Orange(bool light) => light ? "#963B00" : "#FFAB53";
+    private static string Red(bool light) => CountNoisyHex(light);
 }

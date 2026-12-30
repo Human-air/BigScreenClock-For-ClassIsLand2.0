@@ -72,7 +72,7 @@ public class PluginSettings : INotifyPropertyChanged
     private string _fontColor = "#ffffff";
     private string _progressColor = "#4FC3F7";
     private string _courseInfoColor = "#88ccff";
-    private string _noiseTitleColor = "#bbffffff";
+    private string _noiseTitleColor = "#FFFFFF";
     private string _rainColor = "#7FD4FF";
     private bool _showDecibelMeter = true;
     private bool _showCourseInfo = true;

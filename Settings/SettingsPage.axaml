@@ -825,7 +825,7 @@
                         <TextBlock Classes="icon" Text="{ci:LI TriangleAlert}" FontSize="13"
                                    Foreground="#d97706"/>
                         <TextBlock Grid.Column="1" Text="免责声明：音量记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
-                                   FontSize="12" Foreground="#d97706" TextWrapping="Wrap"/>
+                                   FontSize="12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap"/>
                     </Grid>
                 </StackPanel>
                 </Border>

@@ -13,6 +13,10 @@
         <Style Selector="TextBlock.icon">
             <Setter Property="FontFamily" Value="{x:Static cis:AppBase.LucideIconsFontFamily}"/>
         </Style>
+        <!-- 只处理文字，模板中的档位和计数项也从大屏取同一份主题色。 -->
+        <Style Selector="StackPanel#VolumePanel TextBlock, Viewbox#CounterStrip TextBlock, StackPanel#DateBlock TextBlock, StackPanel#HeaderLeft TextBlock, Viewbox#CourseInfoBox TextBlock, Border#ReminderPanel TextBlock">
+            <Setter Property="Effect" Value="{Binding $parent[views:ClockSurface].DataContext.TextHalo}"/>
+        </Style>
         <!-- 翻牌质感那几层装饰色六位共用，统一从 VM 取一次；
              省得每个 FlipDigit 实例重复写五遍同样的绑定 -->
         <Style Selector="views|FlipDigit">
@@ -246,7 +250,7 @@
                         </Viewbox>
                         <Viewbox x:Name="PreviewRecordingPlaceholder" Grid.Column="1" IsVisible="False"
                                  HorizontalAlignment="Center" VerticalAlignment="Center" StretchDirection="DownOnly">
-                            <TextBlock Text="正在记录：一般" Foreground="{Binding RecordingForeground}"
+                            <TextBlock Text="正在记录：一般" Foreground="{Binding CountNormalForeground}"
                                        FontSize="20" FontWeight="Bold"/>
                         </Viewbox>
                         <Viewbox Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" StretchDirection="DownOnly">
@@ -272,12 +276,12 @@
                                 </ControlTemplate>
                             </ProgressBar.Template>
                         </ProgressBar>
-                        <Rectangle Grid.Column="1" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
-                        <Rectangle Grid.Column="3" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
-                        <Rectangle Grid.Column="5" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
-                        <Rectangle Grid.Column="7" Width="3" Height="13" Fill="{Binding Chrome.Divider}" VerticalAlignment="Center" RadiusX="1.5"/>
+                        <Rectangle Grid.Column="1" Width="3" Height="13" Fill="{Binding Chrome.TextBody}" VerticalAlignment="Center" RadiusX="1.5"/>
+                        <Rectangle Grid.Column="3" Width="3" Height="13" Fill="{Binding Chrome.TextBody}" VerticalAlignment="Center" RadiusX="1.5"/>
+                        <Rectangle Grid.Column="5" Width="3" Height="13" Fill="{Binding Chrome.TextBody}" VerticalAlignment="Center" RadiusX="1.5"/>
+                        <Rectangle Grid.Column="7" Width="3" Height="13" Fill="{Binding Chrome.TextBody}" VerticalAlignment="Center" RadiusX="1.5"/>
                     </Grid>
-                    <!-- 五档文字：当前档位高亮+放大+档位色，其余淡化 -->
+                    <!-- 用字号和饱和度突出当前档，五档都用实色。 -->
                     <ItemsControl ItemsSource="{Binding NoiseLevelSlots}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -288,7 +292,7 @@
                             <DataTemplate>
                                 <TextBlock Text="{Binding Text}" Foreground="{Binding TextBrush}" FontWeight="Bold"
                                            HorizontalAlignment="Center"
-                                           Opacity="{Binding TextOpacity}" FontSize="{Binding TextFontSize}"/>
+                                           FontSize="{Binding TextFontSize}"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -574,7 +578,7 @@
         </ProgressBar>
         <Viewbox Grid.Row="0" x:Name="DevelopmentNote" IsVisible="False" IsHitTestVisible="False"
                  HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="20,0,40,3" StretchDirection="DownOnly">
-            <TextBlock x:Name="DevelopmentText" Foreground="{Binding Chrome.TextPrimary}" Opacity="0.78" FontSize="12"/>
+            <TextBlock x:Name="DevelopmentText" Foreground="{Binding Chrome.TextPrimary}" FontSize="12" Effect="{Binding TextHalo}"/>
         </Viewbox>
         <Viewbox x:Name="PerformanceOverlay" Grid.Row="0" IsVisible="False" IsHitTestVisible="False"
                  StretchDirection="DownOnly" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="14,90,24,0">

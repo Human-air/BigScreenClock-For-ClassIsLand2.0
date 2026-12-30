@@ -574,6 +574,7 @@ public partial class ClockSurface : UserControl
             or nameof(FullScreenClockViewModel.BackgroundColor))
         {
             ApplyButtonHalo();
+            StatisticsBands.RefreshColors();
             ApplyBackdrop();
         }
 
