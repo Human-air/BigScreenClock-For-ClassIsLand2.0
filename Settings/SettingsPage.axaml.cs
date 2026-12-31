@@ -118,6 +118,10 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         InitializeComponent();
         Embedded = embedded;
         SetupNavigation();
+        MarkReview.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Expander.IsExpandedProperty && MarkReview.IsExpanded && IsLoaded) RefreshCalibration();
+        };
         IndexSettingLabels();
         _settings = Plugin.Settings!;
         ConnectThreshold(NoiseLevel.Quiet, QuietThresholdSlider, QuietThresholdBox);
@@ -157,7 +161,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             NotifyThresholdsChanged();
             RefreshSceneControls();
             SubscribeSharedEvents();
-            AttachMeterOwner();
+            AttachCalibration();
             if (Category == RunCategory) RefreshDiagnostics();
             if (ShowCameraReminder && CameraDevices.Count == 0) _ = LoadCameraDevicesAsync();
             if (!Embedded)
@@ -170,7 +174,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         };
         Unloaded += (_, _) =>
         {
-            DetachMeterOwner();
+            DetachCalibration();
             CloseSceneDialog();
             RevealHook.IsChecked = false;
             _earthquakeCheck.Stop();
@@ -340,7 +344,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             NotifyThresholdsChanged();
         }
         if (e.PropertyName == nameof(PluginSettings.ShowPerformanceOverlay)) OnPropertyChanged(nameof(ShowPerformanceOverlay));
-        if (e.PropertyName == nameof(PluginSettings.Scenes)) RefreshSceneControls();
+        if (e.PropertyName is nameof(PluginSettings.Scenes) or nameof(PluginSettings.SceneEditStart)) RefreshSceneControls();
         else if (!_settings.ApplyingScene && e.PropertyName != nameof(PluginSettings.RuntimeGlassAppearance))
             ScheduleSceneRefresh();
 
@@ -1515,6 +1519,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             finally { _syncingThresholds = false; }
         }
         NotifyThresholdsChanged(!sensitivity);
+        if (Calibration?.Error == null) Message("");
     }
 
     private void UndoVolume(object? sender, RoutedEventArgs e)
@@ -1553,9 +1558,14 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
                 if (lo > slider.Maximum) slider.Maximum = hi;
                 slider.Minimum = lo;
                 slider.Maximum = hi;
+                var labels = i switch { 0 => (QuietMin, QuietMax), 1 => (GoodMin, GoodMax),
+                    2 => (NormalMin, NormalMax), _ => (NoisyMin, NoisyMax) };
+                labels.Item1.Text = Math.Pow(10, lo).ToString("F4");
+                labels.Item2.Text = Math.Pow(10, hi).ToString("F4");
                 slider.IsEnabled = hi > lo;
                 slider.Value = Math.Log10(displayed);
                 box.Text = values[i].ToString("F4");
+                if (MarkReview.IsExpanded && _markReadings[i] is { } reading) reading.Text = box.Text;
             }
             if (resetSensitivity || _sensitivityBase == null)
             {
@@ -2178,7 +2188,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         OnPropertyChanged(nameof(PasswordStatusText));
         OnPropertyChanged(nameof(SceneControlsLocked));
         if (SceneControlsLocked) CloseSceneDialog();
-        if (IsRecordParamsLocked) _calibration?.Interrupt();
+        RefreshCalibration();
         ScheduleSceneRefresh();
         OnPropertyChanged(nameof(IsShowSwitchesEditable));
         OnPropertyChanged(nameof(IsRecordParamsEditable));

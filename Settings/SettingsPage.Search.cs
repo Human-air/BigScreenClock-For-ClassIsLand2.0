@@ -58,6 +58,7 @@ public partial class SettingsPage
                 _labels.Add(new SettingLabel(group, title, $"{title} {aliases} {group}", target));
             }
         }
+        _labels.Add(new SettingLabel("教室音量", "校准样本与建议阈值", "环境校准 采集 标记 小旗 麦克风 校准样本 管理样本 建议阈值", MarkReview));
         _labels.Add(new SettingLabel("教室音量", "记录规则", "记录规则 计数说明", RecordExplanation));
         SettingQuery.TextChanged += (_, _) => RefreshSearch();
     }

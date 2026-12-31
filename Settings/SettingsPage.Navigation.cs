@@ -66,7 +66,7 @@ public partial class SettingsPage
         SettingQuery.Clear();
         RevealHook.IsChecked = false;
         if (Category == name) return;
-        StopMeterWatch();
+        ClearMarks.IsChecked = false;
         StatisticsText.IsVisible = SettingsBands.IsVisible = false;
         if (IsLoaded) _positions[Category ?? ""] = ScrollPosition;
         Category = name;
@@ -76,7 +76,7 @@ public partial class SettingsPage
         foreach (var (key, sections) in _groups)
             foreach (var section in sections) section.IsVisible = key == name;
         if (!IsLoaded) return;
-        UpdateMeterWatch();
+        if (name == "教室音量") RefreshCalibration();
         if (name == RunCategory) RefreshDiagnostics();
         if (name == "场景模式") RenderScenes();
         Dispatcher.UIThread.Post(() =>
@@ -88,7 +88,6 @@ public partial class SettingsPage
     private void TogglePreview(object? sender, RoutedEventArgs e)
     {
         _previewOnly = !_previewOnly;
-        UpdateMeterWatch();
         AdaptColumns();
     }
 
@@ -96,7 +95,7 @@ public partial class SettingsPage
     {
         var width = RootGrid.Bounds.Width;
         var narrow = width < 700;
-        if (!narrow && _previewOnly) { _previewOnly = false; UpdateMeterWatch(); }
+        if (!narrow && _previewOnly) _previewOnly = false;
         PreviewToggle.IsVisible = narrow;
         PreviewToggle.Content = _previewOnly ? "返回设置" : "预览与更新说明";
         OptionsPanel.IsVisible = !_previewOnly;

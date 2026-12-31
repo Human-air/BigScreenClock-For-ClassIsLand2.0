@@ -96,30 +96,49 @@ internal sealed record RoomSample(int Band, double Seconds, double Mean)
     internal bool Valid => Band is >= 0 and <= 3 && Seconds is >= 1.999999 and <= 30.001 && Mean is >= 0 and <= 1;
 }
 
-internal sealed class SampleWindow
+// 只接收大屏已算出的音量值。按音频块的实际时长加权，边界块只算落在窗口里的部分。
+// 切换场景或输入时由服务换掉整个窗口，旧回调即使晚到也不能混入新数据。
+internal sealed class VolumeHistory
 {
-    private readonly List<(double Rms, double Time)> _blocks = [];
-    internal double Seconds { get; private set; }
-    internal bool Complete => Seconds >= 30 - 1e-6;
-    internal void Add(double rms, double seconds)
+    private const double Window = 10;
+    private readonly Queue<(double Rms, double Seconds)> _values = new();
+    private double _seconds;
+    private long _lastTick;
+    private double _interval;
+
+    internal void Add(double rms, double seconds, long tick)
     {
-        if (Complete || rms is not (>= 0 and <= 1) || !double.IsFinite(seconds) || seconds <= 0) return;
-        var dt = Math.Min(30 - Seconds, seconds);
-        _blocks.Add((rms, dt));
-        Seconds += dt;
+        if (rms is not (>= 0 and <= 1) || seconds is not (> 0 and <= 2)) return;
+        lock (_values)
+        {
+            if (_values.Count != 0 && (tick < _lastTick || tick - _lastTick > seconds * 1000 + 500))
+            {
+                _values.Clear();
+                _seconds = 0;
+            }
+            _lastTick = tick;
+            _interval = seconds;
+            _values.Enqueue((rms, seconds));
+            _seconds += seconds;
+            while (_seconds - _values.Peek().Seconds >= Window - 1e-7)
+                _seconds -= _values.Dequeue().Seconds;
+        }
     }
 
-    internal RoomSample? Finish()
+    internal RoomSample? Read(int band, long tick)
     {
-        if (Seconds < 2 - 1e-6) return null;
-        // 仅削弱孤立的异常峰值，保留持续的说话声。采样块按实际时长加权，每轮之间则等权。
-        var sorted = _blocks.Select(x => x.Rms).Order().ToArray();
-        double cap = 1;
-        if (sorted.Length >= 5)
+        lock (_values)
         {
-            var q3 = sorted[sorted.Length * 3 / 4];
-            cap = Math.Max(q3 * 2, q3 + 3 * (q3 - sorted[sorted.Length / 4]));
+            if (band is < 0 or > 3 || _seconds < Window - 1e-7 || tick < _lastTick ||
+                tick - _lastTick > _interval * 1000 + 300) return null;
+            var extra = _seconds - Window;
+            double sum = 0;
+            foreach (var (rms, seconds) in _values)
+            {
+                sum += rms * (seconds - extra);
+                extra = 0;
+            }
+            return new RoomSample(band, Window, Math.Clamp(sum / Window, 0, 1));
         }
-        return new(-1, Seconds, _blocks.Sum(x => Math.Min(x.Rms, cap) * x.Time) / Seconds);
     }
 }

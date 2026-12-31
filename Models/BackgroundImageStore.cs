@@ -155,6 +155,7 @@ public static class BackgroundImageStore
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return;
 
         var inUse = settings.Scenes.AllProfiles().Select(x => x.Options?.WallpaperFile)
+            .Append(settings.SceneEditStart?.Options?.WallpaperFile)
             .Append(settings.BackgroundImageFile).ToHashSet(StringComparer.OrdinalIgnoreCase);
         string[] files;
         try { files = Directory.GetFiles(folder, BaseName + "*"); }

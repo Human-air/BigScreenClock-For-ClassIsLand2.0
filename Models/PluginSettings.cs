@@ -16,9 +16,24 @@ public class PluginSettings : INotifyPropertyChanged
         {
             var previous = _scenes;
             _scenes = value ?? new();
+            if (previous.Key != _scenes.Key) SceneEditStart = null;
             OnPropertyChanged();
             if (previous.Key != _scenes.Key)
                 OnPropertyChanged(nameof(ActiveScene));
+        }
+    }
+
+    // 两个设置入口共享本次编辑。切换场景时结束编辑，未保存值沿用原有的草稿策略。
+    private SceneProfile? _sceneEditStart;
+    [JsonIgnore]
+    internal SceneProfile? SceneEditStart
+    {
+        get => _sceneEditStart;
+        set
+        {
+            if (ReferenceEquals(value, _sceneEditStart)) return;
+            _sceneEditStart = value;
+            OnPropertyChanged();
         }
     }
 

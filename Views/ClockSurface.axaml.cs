@@ -32,7 +32,6 @@ public partial class ClockSurface : UserControl
     public static readonly StyledProperty<bool> IsPreviewProperty =
         AvaloniaProperty.Register<ClockSurface, bool>(nameof(IsPreview));
 
-    internal bool IsCalibration { get; init; }
     public bool IsPreview
     {
         get => GetValue(IsPreviewProperty);
@@ -145,6 +144,7 @@ public partial class ClockSurface : UserControl
         ResetFrameWatch();
         DismissGlassFallbackNotice();
         ResetAlertDetail();
+        ResetMarkButton();
         CloseQuickSettings(immediately: true);
         StopSurfaceMotion();
         RulesPopup.IsOpen = false;
@@ -405,6 +405,8 @@ public partial class ClockSurface : UserControl
             vm.PropertyChanged += OnClockViewModelPropertyChanged;
             vm.NoisyDisplaySegments.CollectionChanged += OnNoisySegmentsChanged;
             _hookedVm = vm;
+            if (!IsPreview) vm.Calibration.Changed += RefreshMarkButton;
+            RefreshMarkButton();
         }
     }
 
@@ -416,6 +418,7 @@ public partial class ClockSurface : UserControl
 
         if (_hookedVm is { } vm)
         {
+            vm.Calibration.Changed -= RefreshMarkButton;
             vm.PropertyChanged -= OnClockViewModelPropertyChanged;
             vm.NoisyDisplaySegments.CollectionChanged -= OnNoisySegmentsChanged;
         }
@@ -607,7 +610,7 @@ public partial class ClockSurface : UserControl
     private void UpdatePreviewPlaceholders()
     {
         var vm = DataContext as FullScreenClockViewModel;
-        var preview = IsPreview && !IsCalibration && vm is not null;
+        var preview = IsPreview && vm is not null;
 
         CounterSegments.IsVisible = vm?.NoisyDisplaySegments.Count > 0;
         var counterOn = Plugin.Settings is not ({ ShowNoisyCounter: false } or { RecordingEnabled: false });
@@ -1529,6 +1532,63 @@ public partial class ClockSurface : UserControl
     private string? _quickSettingsCategory;
 
     public bool IsQuickSettingsOpen => _quickSettings is not null;
+
+    private Flyout? _markFlyout;
+    private int _markRevision;
+
+    private void RefreshMarkButton()
+    {
+        MarkButton.IsVisible = !IsPreview && _hookedVm?.Calibration.Enabled == true;
+        if (!MarkButton.IsVisible || _hookedVm?.Calibration.Error == null) ResetMarkButton();
+    }
+
+    private void ResetMarkButton()
+    {
+        ++_markRevision;
+        MarkGlyph.Text = "⚑";
+        _markFlyout?.Hide();
+        _markFlyout = null;
+    }
+
+    private void OpenMarkFlyout(object? sender, RoutedEventArgs e)
+    {
+        if (IsPreview || _hookedVm?.Calibration is not { Enabled: true } session) return;
+        ResetMarkButton();
+        var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 5 };
+        var note = new TextBlock { IsVisible = false, FontSize = 12, Margin = new Thickness(0, 6, 0, 0) };
+        var popup = _markFlyout = new Flyout
+        {
+            Placement = Avalonia.Controls.PlacementMode.TopEdgeAlignedRight,
+            Content = new StackPanel { Children = { row, note } }
+        };
+        for (var i = 0; i < 4; i++)
+        {
+            var band = i;
+            var choice = new Button { Content = NoiseDetection.NoiseLevelDisplay.SlotNames[i],
+                MinHeight = 38, Padding = new Thickness(10, 6) };
+            choice.Click += (_, args) =>
+            {
+                args.Handled = true;
+                if (_markFlyout != popup) return;
+                if (session.Mark(band) is { } problem)
+                {
+                    note.Text = problem;
+                    note.IsVisible = true;
+                    return;
+                }
+                ResetMarkButton();
+                var revision = _markRevision;
+                MarkGlyph.Text = "✓";
+                DispatcherTimer.RunOnce(() =>
+                {
+                    if (revision == _markRevision) MarkGlyph.Text = "⚑";
+                }, TimeSpan.FromMilliseconds(800));
+            };
+            row.Children.Add(choice);
+        }
+        popup.Closed += (_, _) => { if (_markFlyout == popup) _markFlyout = null; };
+        popup.ShowAt(MarkButton);
+    }
 
     private void SettingsButton_Click(object? sender, RoutedEventArgs e) => ToggleQuickSettings();
 

@@ -48,72 +48,15 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
         CurrentSegmentLevel = null;
     }
 
-    // 所有权与回调在 UI 线程切换。校准复用当前输入，独立打开时在结束后归还。
-    private volatile Action<double, double>? _calibration;
-    private volatile bool _clockMonitoring;
-    private readonly NoiseEventDetector _previewDetector = new();
-    private event Action<double, int, double>? PreviewSample;
-    internal int InputIndex { get; private set; } = -1;
-
-    // 预览只借用输入。大屏运行时旁听现成的分级，不能切断正在统计的课堂。
-    internal bool Watch(Action<double, int, double> handler)
-    {
-        PreviewSample -= handler;
-        if (!IsMonitoring)
-        {
-            if (_waveIn != null) StopMonitoringInternal();
-            StartMonitoringInternal();
-        }
-        if (!IsMonitoring) return false;
-        if (PreviewSample == null) _previewDetector.Reset();
-        PreviewSample += handler;
-        return true;
-    }
-
-    internal void Unwatch(Action<double, int, double> handler)
-    {
-        PreviewSample -= handler;
-        if (PreviewSample == null && !_clockMonitoring && _calibration == null && _waveIn != null)
-            StopMonitoringInternal();
-    }
-
-    private void Preview(double rms, double dt)
-    {
-        _previewDetector.GoodThreshold = _settings.DecibelGoodThreshold;
-        _previewDetector.NormalThreshold = _settings.DecibelNormalThreshold;
-        _previewDetector.NoisyThreshold = _settings.DecibelNoisyThreshold;
-        var result = _previewDetector.Process(rms, dt);
-        CurrentRms = result.SmoothedRms;
-        NoiseLevelProgress = NoiseLevelDisplay.ProgressOf(result.Level, result.SmoothedRms,
-            _settings.DecibelGoodThreshold, _settings.DecibelNormalThreshold, _settings.DecibelNoisyThreshold);
-        PreviewSample?.Invoke(CurrentRms, NoiseLevelDisplay.SlotOf(result.Level, CurrentRms,
-            _settings.DecibelNoisyThreshold), NoiseLevelProgress);
-    }
     internal event Action<int, double>? LevelSample;
     internal event Action? InputInterrupted;
+    internal int InputIndex { get; private set; } = -1;
 
-    internal bool BeginCalibration(Action<double, double> sample)
-    {
-        if (_calibration != null) return false;
-        _calibration = sample;
-        SetCountingBlocked(_period.Blocked, true);
-        InputInterrupted?.Invoke();
-        _previewDetector.Reset();
-        if (!IsMonitoring) StartMonitoringInternal();
-        if (IsMonitoring) return true;
-        EndCalibration(sample);
-        return false;
-    }
-
-    internal void EndCalibration(Action<double, double> sample)
-    {
-        if (_calibration != sample) return;
-        _calibration = null;
-        SetCountingBlocked(_period.Blocked, true);
-        if (!_clockMonitoring && PreviewSample == null) StopMonitoringInternal();
-    }
-
-    internal bool IsCalibrating(Action<double, double> sample) => _calibration == sample && IsMonitoring;
+    // 标记只旁听已有音量值，不单独打开设备，也不改变计数、统计或飞书提醒。
+    private volatile VolumeHistory? _history;
+    internal bool CalibrationEnabled => _history != null;
+    internal void SetCalibration(bool enabled) => _history = enabled ? new VolumeHistory() : null;
+    internal RoomSample? ReadRecent(int band) => IsMonitoring ? _history?.Read(band, Environment.TickCount64) : null;
 
     private WaveInEvent? _waveIn;
     private DateTime _lastDataReceived;
@@ -225,8 +168,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     /// </summary>
     public void StartMonitoring()
     {
-        if (_clockMonitoring) return;
-        _clockMonitoring = true;
+        if (_shouldMonitor) return;
         _shouldMonitor = true;
         _monitorGeneration++;
         _detector.Reset();
@@ -331,12 +273,10 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     public void StopMonitoring()
     {
         SetCountingBlocked(_period.Blocked, true);
-        _clockMonitoring = false;
         _shouldMonitor = false;
         _monitorGeneration++;
         StopWatchdog();
-        if (PreviewSample == null && _calibration == null) StopMonitoringInternal();
-        else _previewDetector.Reset();
+        StopMonitoringInternal();
         CloseLogWriter();
     }
 
@@ -344,7 +284,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     {
         // 先把引用摘掉再停：这样本实例异步回来的 RecordingStopped 会被当成「过期事件」忽略掉
         // （见 OnRecordingStopped 的判断），不会把紧接着新建的那次监听状态带坏。
-        _calibration = null;
+        if (CalibrationEnabled) SetCalibration(true);
         InputInterrupted?.Invoke();
         var wi = _waveIn;
         _waveIn = null;
@@ -379,7 +319,8 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
     {
         if (!ReferenceEquals(sender, _waveIn)) return;
         var period = _period;
-        var calibration = _calibration;
+        var history = _history;
+        var sampledAt = Environment.TickCount64;
         _lastDataReceived = DateTime.Now;
         if (e.BytesRecorded == 0) return;
 
@@ -399,17 +340,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
             double rawRms = Math.Sqrt(sum / samples);
             double dtSeconds = samples / (double)((WaveInEvent)sender!).WaveFormat.SampleRate;
-            if (calibration != null || !_clockMonitoring)
-            {
-                Dispatcher.UIThread.Post(() =>
-                {
-                    if (calibration != _calibration || !ReferenceEquals(sender, _waveIn) ||
-                        (calibration == null && _clockMonitoring)) return;
-                    Preview(rawRms, dtSeconds);
-                    calibration?.Invoke(rawRms, dtSeconds);
-                });
-                return;
-            }
+            if (history != null && ReferenceEquals(sender, _waveIn)) history.Add(rawRms, dtSeconds, sampledAt);
 
             // 从设置实时同步检测器配置
             _detector.QuietThreshold = _settings.DecibelQuietThreshold;
@@ -443,11 +374,9 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
                 _settings.DecibelGoodThreshold, _settings.DecibelNormalThreshold, _settings.DecibelNoisyThreshold);
             Dispatcher.UIThread.Post(() =>
             {
-                if (!ReferenceEquals(sender, _waveIn) || period != _period || _calibration != null) return;
+                if (!ReferenceEquals(sender, _waveIn) || period != _period) return;
                 CurrentRms = result.SmoothedRms;
                 NoiseLevelProgress = progress;
-                PreviewSample?.Invoke(CurrentRms, NoiseLevelDisplay.SlotOf(result.Level, CurrentRms,
-                    _settings.DecibelNoisyThreshold), progress);
                 if (!period.Blocked)
                     LevelSample?.Invoke(NoiseLevelDisplay.SlotOf(result.Level, result.SmoothedRms, _settings.DecibelNoisyThreshold), dtSeconds);
             });
@@ -644,8 +573,7 @@ public class DecibelMeterService : INotifyPropertyChanged, IDisposable
 
     public void Dispose()
     {
-        PreviewSample = null;
-        _calibration = null;
+        SetCalibration(false);
         StopMonitoring();
         GC.SuppressFinalize(this);
     }

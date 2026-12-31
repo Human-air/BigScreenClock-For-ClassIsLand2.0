@@ -16,7 +16,7 @@ public partial class SettingsPage
 {
     public bool SceneControlsLocked => IsAppearanceLocked || IsRecordParamsLocked || IsShowSwitchesLocked || IsNotifyLocked;
     public string CurrentSceneName => _settings.Scenes.Choices().FirstOrDefault(x => x.Key == _settings.Scenes.Key).Name ?? "默认场景";
-    private bool _fillingScenes, _queuedSceneChange;
+    private bool _queuedSceneChange;
     private (string Key, string Name)[] _choices = [];
     private Action? _sceneConfirm, _discardChanges;
     private readonly VisualTween _sceneAnimation = new();
@@ -33,18 +33,9 @@ public partial class SettingsPage
         set => _settings.RecordingEnabled = value;
     }
 
-    private void ManageScenes(object? sender, RoutedEventArgs e) => Navigate("场景模式");
     private void RefreshSceneControls()
     {
-        var state = _settings.Scenes;
-        _fillingScenes = true;
-        try
-        {
-            _choices = state.Choices().ToArray();
-            ScenePicker.ItemsSource = _choices.Select(x => x.Name).ToArray();
-            ScenePicker.SelectedIndex = Array.FindIndex(_choices, x => x.Key == state.Key);
-        }
-        finally { _fillingScenes = false; }
+        _choices = _settings.Scenes.Choices().ToArray();
         UpdateSceneStatus();
     }
 
@@ -61,10 +52,8 @@ public partial class SettingsPage
 
     private void UpdateSceneStatus()
     {
-        var state = _settings.Scenes;
-        SceneChanges.IsVisible = !SceneControlsLocked && state.Changed(_settings);
-        if (SceneChanges.IsVisible)
-            SaveCurrentScene.Content = $"保存至{_choices.FirstOrDefault(x => x.Key == state.Key).Name}";
+        SceneChanges.IsVisible = !SceneControlsLocked && _settings.SceneEditStart != null;
+        if (SceneChanges.IsVisible) EditingSceneTitle.Text = $"正在编辑「{CurrentSceneName}」";
         if (Category == "场景模式") RenderScenes();
     }
 
@@ -81,14 +70,19 @@ public partial class SettingsPage
             var bg = !p.Wallpaper ? "纯色背景" : p.Dim == 0 ? "自定义背景" :
                 (p.Dim < 0 ? "背景压暗 " : "背景提亮 ") + $"{Math.Abs(p.Dim):0}%";
             var info = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(new TextBlock { Text = name + (pending ? " · 未保存" : ""), FontWeight = FontWeight.SemiBold,
+            info.Children.Add(new TextBlock { Text = name + (active && key != "Original" ? " · 当前" : "") + (pending ? " · 未保存" : ""), FontWeight = FontWeight.SemiBold,
                 TextWrapping = TextWrapping.Wrap });
             info.Children.Add(new TextBlock { Text = $"时钟亮度 {p.Brightness}% · {bg} · {(p.Course ? "显示课程" : "隐藏课程")} · {(p.Recording ? "开启计数" : "关闭计数")}",
                 FontSize = 12, TextWrapping = TextWrapping.Wrap, Opacity = .78 });
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 6 };
             row.Children.Add(info);
-            var use = new Button { Content = active ? "使用中" : "启用", IsEnabled = !active, VerticalAlignment = VerticalAlignment.Center };
-            use.Click += (_, _) => RequestSwitch(key);
+            var edit = active && key != "Original";
+            var use = new Button { Content = edit ? "更改设置" : active ? "使用中" : "启用", IsEnabled = !active || edit, VerticalAlignment = VerticalAlignment.Center };
+            use.Click += (_, _) =>
+            {
+                if (edit && key == _settings.Scenes.Key) BeginSceneEdit();
+                else RequestSwitch(key);
+            };
             Grid.SetColumn(use, 1);
             row.Children.Add(use);
             var menu = new MenuFlyout();
@@ -114,16 +108,6 @@ public partial class SettingsPage
         }
     }
 
-    private void PickScene(object? sender, SelectionChangedEventArgs e)
-    {
-        var index = ScenePicker.SelectedIndex;
-        if (_fillingScenes || !IsLoaded || index < 0 || index >= _choices.Length) return;
-        var key = _choices[index].Key;
-        if (key == _settings.Scenes.Key) return;
-        RefreshSceneControls();
-        RequestSwitch(key);
-    }
-
     private void RequestSwitch(string key)
     {
         if (SceneControlsLocked || key == _settings.Scenes.Key) return;
@@ -137,13 +121,31 @@ public partial class SettingsPage
     {
         if (SceneControlsLocked || _settings.ActiveScene == ClockScene.Original) return;
         var state = _settings.Scenes;
+        _settings.SceneEditStart = null;
         _settings.Scenes = state.Store(state.Key, SceneProfile.Capture(_settings));
     }
-    private void SaveScene(object? sender, RoutedEventArgs e) => StoreCurrent();
+    private void BeginSceneEdit()
+    {
+        if (SceneControlsLocked || _settings.ActiveScene == ClockScene.Original) return;
+        _settings.SceneEditStart ??= SceneProfile.Capture(_settings);
+        _positions[""] = 0;
+        Navigate(null);
+        UpdateSceneStatus();
+    }
+
+    private void SaveScene(object? sender, RoutedEventArgs e)
+    {
+        if (_settings.SceneEditStart != null) StoreCurrent();
+    }
+
     private void UndoScene(object? sender, RoutedEventArgs e)
     {
-        if (!SceneControlsLocked && _settings.ActiveScene != ClockScene.Original)
-            ClockScenes.Switch(_settings, _settings.Scenes.Key, discard: true);
+        if (SceneControlsLocked || _settings.SceneEditStart is not { } previous) return;
+        _settings.ApplyingScene = true;
+        try { previous.Apply(_settings); }
+        finally { _settings.ApplyingScene = false; }
+        _settings.SceneEditStart = null;
+        _settings.RefreshScene();
     }
 
     private void NewScene(object? sender, RoutedEventArgs e) => EditName(_settings.Scenes.Key, false);
@@ -176,6 +178,7 @@ public partial class SettingsPage
                 var item = new NamedScene(Guid.NewGuid().ToString("N"), value, profile);
                 _settings.Scenes = state with { Custom = [..state.Custom, item] };
                 ClockScenes.Switch(_settings, item.Id);
+                BeginSceneEdit();
             });
         SceneNameBox.IsVisible = true;
         SceneNameBox.Text = rename ? name : "";
@@ -192,7 +195,11 @@ public partial class SettingsPage
         {
             var state = _settings.Scenes;
             _settings.Scenes = state.Store(key, state.Profile(_settings, key, true)!);
-            if (state.Key == key) ClockScenes.Switch(_settings, key, discard: true);
+            if (state.Key == key)
+            {
+                _settings.SceneEditStart = null;
+                ClockScenes.Switch(_settings, key, discard: true);
+            }
         });
     }
 
@@ -256,7 +263,7 @@ public partial class SettingsPage
     private void RefreshAfterSceneChange()
     {
         CloseSceneDialog();
-        _calibration?.Interrupt();
+        RefreshCalibration();
         _undo = _dragOrigin = null;
         NotifyThresholdsChanged();
         NotifyGlassAppearance();

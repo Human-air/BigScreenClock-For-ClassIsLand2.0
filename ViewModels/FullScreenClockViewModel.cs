@@ -147,6 +147,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     private DateTime _lastWeatherRead = DateTime.MinValue;
     private DateTime _lastWeatherSuccess = DateTime.MinValue;
 
+    internal CalibrationSession Calibration { get; }
+
     public FullScreenClockViewModel(
         PluginSettings settings,
         DecibelMeterService decibelService,
@@ -156,6 +158,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     {
         _settings = settings;
         _decibelService = decibelService;
+        Calibration = new CalibrationSession(settings, decibelService);
         _cameraService = cameraService;
         _feishu = feishu;
         _serviceProvider = serviceProvider;
@@ -196,6 +199,9 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(PluginSettings.ActiveScene)) Calibration.SourceChanged();
+        if (args.PropertyName is nameof(PluginSettings.ProtectedSections) or nameof(PluginSettings.SettingsPasswordHash)
+            or nameof(PluginSettings.LockWithManagementPassword)) Calibration.SetEnabled(false);
         if (args.PropertyName == nameof(PluginSettings.ClockBrightness))
             OnPropertyChanged(nameof(ClockOpacity));
         else if (args.PropertyName == nameof(PluginSettings.ActiveScene) ||
@@ -319,6 +325,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     /// </summary>
     private void OnDecibelPropertyChanged(object? sender, PropertyChangedEventArgs args)
     {
+        if (args.PropertyName == nameof(DecibelMeterService.IsMonitoring) && _decibelService.IsMonitoring)
+            Calibration.SourceChanged();
         switch (args.PropertyName)
         {
             case nameof(DecibelMeterService.NoiseLevelProgress):
@@ -2023,11 +2031,6 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         RefreshAppearanceBindings();
         RefreshClockFont();
         RefreshRemindersNow();
-    }
-
-    internal void TickCalibration()
-    {
-        if (!IsWindowVisible) UpdateClockText(NowVirtual);
     }
 
     public void Show() => ShowCore(forTargetCourse: false);
