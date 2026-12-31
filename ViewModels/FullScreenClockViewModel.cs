@@ -692,8 +692,8 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     }
 
     // 阴影只跟随小块文字，避免把频繁重绘的音量进度条或整块大屏放入滤镜图层。
-    private static readonly IEffect LightHalo = new ImmutableDropShadowEffect(0, 0, 2, Colors.White, 1);
-    private static readonly IEffect DarkHalo = new ImmutableDropShadowEffect(0, 0, 2, Colors.Black, 1);
+    private static readonly IEffect LightHalo = new ImmutableDropShadowEffect(0, 1, 4, Colors.White, .35);
+    private static readonly IEffect DarkHalo = new ImmutableDropShadowEffect(0, 1, 4, Colors.Black, .35);
     public IEffect? TextHalo => !_settings.BackgroundEnabled ? null : Chrome.IsLight ? LightHalo : DarkHalo;
 
     /// <summary>降水提醒色：不再可调，按当前天气码的强度取固定蓝（雪取蓝白）。</summary>
@@ -2023,6 +2023,11 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
         RefreshAppearanceBindings();
         RefreshClockFont();
         RefreshRemindersNow();
+    }
+
+    internal void TickCalibration()
+    {
+        if (!IsWindowVisible) UpdateClockText(NowVirtual);
     }
 
     public void Show() => ShowCore(forTargetCourse: false);

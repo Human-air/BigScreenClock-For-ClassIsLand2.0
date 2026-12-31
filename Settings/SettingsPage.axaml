@@ -13,11 +13,13 @@
             <Setter Property="FontFamily" Value="{x:Static cis:AppBase.LucideIconsFontFamily}"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
-        <!-- 四档共用同一对数刻度，阈值之间的约束由设置页在写入时处理。 -->
+        <!-- 各档使用独立的有效对数范围。 -->
         <Style Selector="Slider.volumeThreshold">
             <Setter Property="Minimum" Value="-3"/>
             <Setter Property="Maximum" Value="0"/>
-            <Setter Property="TickFrequency" Value="0.1"/>
+            <Setter Property="TickFrequency" Value="0.001"/>
+            <Setter Property="SmallChange" Value="0.001"/>
+            <Setter Property="LargeChange" Value="0.01"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <!-- 更新说明的三种块（GitHub 上各版排版不统一，脚本里已归一成 heading / bullet / text）。
@@ -103,6 +105,17 @@
                 <ScrollViewer x:Name="SearchList" IsVisible="False" MaxHeight="144">
                     <StackPanel x:Name="SearchHits" Spacing="2"/>
                 </ScrollViewer>
+                <WrapPanel VerticalAlignment="Center">
+                    <TextBlock Text="当前场景" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox x:Name="ScenePicker" MinWidth="104" MaxWidth="202" FontSize="13" Margin="0,0,6,0"
+                              SelectionChanged="PickScene" IsEnabled="{Binding !SceneControlsLocked}"/>
+                    <Button Content="管理场景" Click="ManageScenes" Padding="10,5" Margin="0,0,8,0"/>
+                    <WrapPanel x:Name="SceneChanges" IsVisible="False" IsEnabled="{Binding !SceneControlsLocked}">
+                        <TextBlock Text="未保存" FontSize="12" Opacity=".75" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                        <Button Content="撤销更改" Click="UndoScene" Padding="10,5" Margin="0,0,6,0"/>
+                        <Button x:Name="SaveCurrentScene" Content="保存" Click="SaveScene" Padding="10,5"/>
+                    </WrapPanel>
+                </WrapPanel>
                 <Button x:Name="BackToCategories" IsVisible="False" Click="ToggleCategories"
                         HorizontalAlignment="Left" Padding="8,5"/>
             </StackPanel>
@@ -413,61 +426,19 @@
 </Grid>
 
                 <Border x:Name="SectionScenes" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                        CornerRadius="8" Padding="14,12">
-                    <StackPanel Spacing="8">
+                        CornerRadius="6" Padding="14,12">
+                    <StackPanel Spacing="10">
                         <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Text="场景模式" FontSize="17" FontWeight="Bold"/>
-                            <TextBlock Grid.Column="1" Text="{Binding CurrentSceneName}" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
+                            <TextBlock Text="场景模式" VerticalAlignment="Center" FontSize="17" FontWeight="Bold"/>
+                            <Button Grid.Column="1" Content="＋ 新建场景" Click="NewScene" IsEnabled="{Binding !SceneControlsLocked}"/>
                         </Grid>
-                        <TextBlock Text="{Binding BackgroundStatus}" TextWrapping="Wrap" FontSize="13" Opacity="0.8"/>
-                        <StackPanel Spacing="6" IsVisible="{Binding !SceneControlsLocked}">
-                            <WrapPanel>
-                                <Button Content="午休" Click="SelectScene" Tag="Nap" Margin="0,0,6,4"/>
-                                <Button Content="晚自习" Click="SelectScene" Tag="Study" Margin="0,0,6,4"/>
-                                <Button Content="恢复原设置" Click="SelectScene" Tag="Original" IsEnabled="{Binding SceneActive}" Margin="0,0,0,4"/>
-                            </WrapPanel>
-                            <TextBlock Text="午休默认使用深色背景，调暗时钟，隐藏课程和日常提醒，音量阈值降低两成。晚自习默认开启课程、音量条和计数。"
-                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
-                            <StackPanel IsVisible="{Binding SceneActive}" Spacing="4">
-                                <Grid ColumnDefinitions="Auto,*,48" ColumnSpacing="8">
-                                    <TextBlock Text="时钟亮度" FontSize="13" VerticalAlignment="Center"/>
-                                    <Slider x:Name="SceneBrightnessSlider" Grid.Column="1" Minimum="10" Maximum="100"
-                                            Value="{Binding ClockBrightness, Mode=TwoWay}" TickFrequency="1" IsSnapToTickEnabled="True"/>
-                                    <TextBlock Grid.Column="2" Text="{Binding ClockBrightnessText}" FontSize="13"
-                                               TextAlignment="Right" VerticalAlignment="Center"/>
-                                </Grid>
-                                <WrapPanel>
-                                    <CheckBox Content="课程信息" Margin="0,0,12,0" FontSize="13" IsChecked="{Binding ShowCourseInfo, Mode=TwoWay}"/>
-                                    <CheckBox Content="计数和课堂统计" FontSize="13" IsChecked="{Binding RecordingEnabled, Mode=TwoWay}"/>
-                                </WrapPanel>
-                                <WrapPanel>
-                                    <CheckBox Content="自定义背景" FontSize="13" Margin="0,0,12,0" IsChecked="{Binding BackgroundEnabled, Mode=TwoWay}"/>
-                                    <Button Content="背景图片与外观" FontSize="13" Click="OpenAppearance"/>
-                                </WrapPanel>
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding GlassAvailable}">
-                                    <TextBlock Text="玻璃效果" VerticalAlignment="Center" FontSize="13"/>
-                                    <ComboBox Grid.Column="1" x:Name="SceneGlass" SelectedIndex="{Binding GlassModeIndex, Mode=TwoWay}"
-                                              FontSize="13" HorizontalAlignment="Stretch">
-                                        <ComboBoxItem Content="关闭"/>
-                                        <ComboBoxItem Content="{x:Static models:GlassModeNames.Translucent}"/>
-                                        <ComboBoxItem Content="{x:Static models:GlassModeNames.Frosted}"/>
-                                        <ComboBoxItem Content="{x:Static models:GlassModeNames.Liquid}"/>
-                                    </ComboBox>
-                                </Grid>
-                            </StackPanel>
-                            <TextBlock Text="保存当前设置" FontWeight="SemiBold" FontSize="14" Margin="0,4,0,0"/>
-                            <TextBlock Text="场景可随时调整。选择下方按钮保存当前配置，下次切换时沿用。两个场景共用一张背景图片。"
-                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
-                            <WrapPanel>
-                                <Button Content="保存为午休" Click="SaveScene" Tag="Nap" Margin="0,0,6,4"/>
-                                <Button Content="保存为晚自习" Click="SaveScene" Tag="Study" Margin="0,0,0,4"/>
-                            </WrapPanel>
-                            <TextBlock x:Name="SceneFeedback" FontSize="12" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"/>
-                            <TextBlock Text="可在 ClassIsland 自动化中按时切换场景。启用相关设置保护后，自动切换暂停。"
-                                       FontSize="12" TextWrapping="Wrap" Opacity="0.8"/>
-                        </StackPanel>
+                        <TextBlock Text="切换后到各分类调整，效果实时预览。在顶部保存或撤销修改。默认场景自动保存。"
+                                   FontSize="13" TextWrapping="Wrap"/>
+                        <StackPanel x:Name="SceneCards" Spacing="8" IsVisible="{Binding !SceneControlsLocked}"/>
+                        <TextBlock Text="在 ClassIsland 自动化中添加「切换场景」即可定时启用场景。相关分类受保护时暂停自动切换。"
+                                   Opacity=".75" FontSize="12" TextWrapping="Wrap"/>
+                        <TextBlock Text="触发课程、运行、诊断、设备、密码、数据授权和飞书连接等全局设置不随场景切换。"
+                                   Opacity=".75" FontSize="12" TextWrapping="Wrap"/>
                         <WrapPanel IsVisible="{Binding SceneControlsLocked}">
                             <TextBlock Text="相关设置已锁定" VerticalAlignment="Center" Margin="0,0,8,0"/>
                             <Button Content="解锁" Click="UnlockSettings_Click"/>
@@ -491,10 +462,13 @@
                     <TextBlock Text="选择要触发的课程，可添加多个。" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                     <ItemsControl ItemsSource="{Binding SelectedCourses}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Grid ColumnDefinitions="*,Auto" Margin="0,2" ColumnSpacing="6">
-                                    <ComboBox ItemsSource="{Binding AllCourses}"
+                                <Grid ColumnDefinitions="Auto,Auto" Margin="0,2,12,2" ColumnSpacing="4">
+                                    <ComboBox MaxWidth="236" ItemsSource="{Binding AllCourses}"
                                               SelectedItem="{Binding SelectedName}"
                                               FontSize="13" Padding="6,3"/>
                                     <Button Grid.Column="1" FontSize="13"
@@ -633,15 +607,25 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center"/>
                     </StackPanel>
-                    <TextBlock Text="优先使用系统默认麦克风。若打开失败，大屏音量条会显示备用设备名称。" TextWrapping="Wrap" FontSize="11"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock Text="优先使用系统默认麦克风。此页实时显示教室音量，不保存录音。" TextWrapping="Wrap" FontSize="12" Opacity=".8"/>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock x:Name="MeterInput" Text="教室音量" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="MeterValue" Grid.Column="1" Text="等待输入" FontWeight="SemiBold"/>
+                    </Grid>
+                    <ProgressBar x:Name="LiveBar" Minimum="0" Maximum="100" Height="7"/>
+                    <UniformGrid x:Name="Bands" Columns="5">
+                        <TextBlock Text="安静" HorizontalAlignment="Center"/>
+                        <TextBlock Text="良好" HorizontalAlignment="Center"/>
+                        <TextBlock Text="一般" HorizontalAlignment="Center"/>
+                        <TextBlock Text="吵闹" HorizontalAlignment="Center"/>
+                        <TextBlock Text="嘈杂" HorizontalAlignment="Center"/>
+                    </UniformGrid>
                     <WrapPanel>
                         <Button x:Name="CalibrationButton" IsEnabled="{Binding IsRecordParamsEditable}" Content="环境校准" Click="Calibrate" Margin="0,0,6,4"/>
-                        <Button x:Name="CancelCalibration" Content="取消" Click="CancelCalibrationClick" IsVisible="False" Margin="0,0,6,4"/>
-                        <Button Content="课堂统计" Click="ReadStatistics" Margin="0,0,0,4"/>
+                        <Button Content="课堂统计" Click="ReadStatistics" Margin="0,0,6,4"/>
+                        <Button x:Name="RetryMeter" Content="重新连接" IsVisible="False" Click="RetryInput"/>
                     </WrapPanel>
                     <TextBlock x:Name="CalibrationMessage" FontSize="13" TextWrapping="Wrap" IsVisible="False"/>
-                    <ProgressBar x:Name="CalibrationProgress" Minimum="0" Maximum="20" Height="4" IsVisible="False"/>
                     <Viewbox HorizontalAlignment="Left" StretchDirection="DownOnly" IsVisible="{Binding #StatisticsText.IsVisible}">
                         <StackPanel Spacing="10">
                             <TextBlock x:Name="StatisticsText" TextWrapping="NoWrap" FontSize="13" IsVisible="False"/>
@@ -649,6 +633,13 @@
                         </StackPanel>
                     </Viewbox>
                     <TextBlock IsVisible="{Binding IsRecordParamsLocked}" Text="请先在下方解锁记录参数，再进行环境校准。" FontSize="12" TextWrapping="Wrap"/>
+                    <StackPanel Spacing="6" IsEnabled="{Binding IsRecordParamsEditable}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <TextBlock Text="整体灵敏度" VerticalAlignment="Center"/>
+                        <Slider Grid.Column="1" x:Name="Sensitivity" Minimum="-3" Maximum="3" Value="0" SmallChange="0.01" LargeChange="0.1"/>
+                        <TextBlock x:Name="SensitivityValue" Grid.Column="2" Width="70" TextAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock Text="向右提高灵敏度，等比例降低四档阈值。单独调节后，以新数值为基准。" FontSize="12" TextWrapping="Wrap" Opacity=".8"/>
                     <TextBlock Text="等级阈值 (RMS)（范围 0.001~1.000）" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0"/>
                     <Grid ColumnDefinitions="Auto,*,Auto" RowSpacing="6" ColumnSpacing="8"
@@ -676,10 +667,17 @@
                         <TextBlock Grid.Row="4" Grid.Column="2" Text="{Binding SamplingIntervalSecondsText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="72" TextAlignment="Center" VerticalAlignment="Center"/>
                         <TextBlock Grid.Row="5" Grid.ColumnSpan="3"
-                                   Text="四档共用同一刻度，后一档的阈值不能低于前一档。采样间隔在下次启动监听时生效，表示麦克风每采集多长一段音频算一次读数（0.2 秒 = 每秒 5 次）"
+                                   Text="每档滑块只在相邻阈值之间调节，互不推动。安静值用于限制良好的下限。采样间隔在下次启动监听时生效，表示麦克风每采集多长一段音频算一次读数（0.2 秒 = 每秒 5 次）"
                                    FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
                                    TextWrapping="Wrap"/>
                     </Grid>
+                    <TextBlock x:Name="ThresholdHint" IsVisible="False" Text="相邻阈值太近，部分档位无法区分。可先拉开两端，或选择下方按钮恢复阈值。" TextWrapping="Wrap" FontSize="12"/>
+                    <WrapPanel>
+                        <Button x:Name="BaselineVolumeButton" Content="沿用默认场景阈值" Click="BaselineVolume" Margin="0,0,6,4"/>
+                        <Button x:Name="UndoVolumeButton" Content="撤销本次调整" Click="UndoVolume" Margin="0,0,6,0"/>
+                        <Button Content="恢复默认值" Click="DefaultVolume"/>
+                    </WrapPanel>
+                    </StackPanel>
                 </StackPanel>
                 </Border>
 
@@ -708,11 +706,7 @@
                             <ComboBoxItem Content="新算法（V3）"/>
                         </ComboBox>
                     </Grid>
-                    <CheckBox IsVisible="{Binding IsCollectionOpen}" Content="同意上传我的算法选择（可选）"
-                              IsChecked="{Binding ShareAlgorithmChoice, Mode=TwoWay}" FontSize="13"/>
-                    <TextBlock Text="{Binding UploadExplanation}" IsVisible="{Binding IsCollectionOpen}"
-                               FontSize="11" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="24,0,0,0"/>
+
 
                     <!-- V3 才用这两项升级时长；V2 按整段占比，切到 V2 时整组隐藏 -->
                     <TextBlock Text="吵闹升级时长：两项满足一项即可。只累计达到「吵闹」档的时间。"
@@ -736,7 +730,7 @@
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="56" TextAlignment="Center" VerticalAlignment="Center"/>
                     </Grid>
                     <Grid ColumnDefinitions="Auto,*,Auto" RowSpacing="6" ColumnSpacing="8"
-                          RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                          RowDefinitions="Auto,Auto,Auto,Auto">
                         <TextBlock Grid.Row="0" Grid.Column="0" Text="起算底线" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
                         <Slider Grid.Row="0" Grid.Column="1" Value="{Binding NoisySustainSeconds}"
@@ -763,35 +757,38 @@
                                 <TextBlock Text="上课初期保护（上课开始后前 N 分钟不计数）" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </CheckBox>
-                        <CheckBox Grid.Row="4" Grid.ColumnSpan="3" IsChecked="{Binding EnableNoiseDebugLog}"
+                    </Grid>
+                    <Expander Header="调试日志 · 全局" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                      <Grid ColumnDefinitions="Auto,*,Auto" RowSpacing="6" ColumnSpacing="8" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
+                        <CheckBox Grid.Row="0" Grid.ColumnSpan="3" IsChecked="{Binding EnableNoiseDebugLog}"
                                   FontSize="13">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <TextBlock Classes="icon" Text="{ci:LI Wrench}" FontSize="12"/>
                                 <TextBlock Text="调试日志（输出 NoiseDebugLog.csv，用于收集真实数据校准阈值）" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </CheckBox>
-                        <TextBlock Grid.Row="5" Grid.Column="0" Text="日志保留" VerticalAlignment="Center"
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="日志保留" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <Slider Grid.Row="5" Grid.Column="1" Value="{Binding LogRetentionDays}"
+                        <Slider Grid.Row="1" Grid.Column="1" Value="{Binding LogRetentionDays}"
                                 Minimum="1" Maximum="5" TickFrequency="1"/>
-                        <TextBlock Grid.Row="5" Grid.Column="2" Text="{Binding LogRetentionDaysText}" FontSize="12"
+                        <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding LogRetentionDaysText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="56" TextAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock Grid.Row="6" Grid.Column="0" Text="保留规则" VerticalAlignment="Center"
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="保留规则" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <StackPanel Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="16">
+                        <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="16">
                             <RadioButton GroupName="LogKeepMode" Content="按记录时长" FontSize="13" VerticalAlignment="Center"
                                          IsChecked="{Binding LogKeepByDuration}"/>
                             <RadioButton GroupName="LogKeepMode" Content="按文件大小" FontSize="13" VerticalAlignment="Center"
                                          IsChecked="{Binding LogKeepBySize}"/>
                         </StackPanel>
-                        <TextBlock Grid.Row="7" Grid.Column="0" Text="{Binding LogKeepLabel}" VerticalAlignment="Center"
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding LogKeepLabel}" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="13"/>
-                        <Slider Grid.Row="7" Grid.Column="1" Value="{Binding LogKeepValue}"
+                        <Slider Grid.Row="3" Grid.Column="1" Value="{Binding LogKeepValue}"
                                 Minimum="{Binding LogKeepMinimum}" Maximum="{Binding LogKeepMaximum}"
                                 TickFrequency="{Binding LogKeepTick}"/>
-                        <TextBlock Grid.Row="7" Grid.Column="2" Text="{Binding LogKeepValueText}" FontSize="12"
+                        <TextBlock Grid.Row="3" Grid.Column="2" Text="{Binding LogKeepValueText}" FontSize="12"
                                    Foreground="{DynamicResource TextFillColorPrimaryBrush}" Width="64" TextAlignment="Center" VerticalAlignment="Center"/>
-                        <Button Grid.Row="8" Grid.ColumnSpan="3" HorizontalAlignment="Left"
+                        <Button Grid.Row="4" Grid.ColumnSpan="3" HorizontalAlignment="Left"
                                 FontSize="13" FontWeight="Normal" Cursor="Hand"
                                 Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                 Background="{DynamicResource ControlFillColorSecondaryBrush}"
@@ -802,20 +799,13 @@
                                 <TextBlock Text="打开调试数据文件目录" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <TextBlock Grid.Row="9" Grid.ColumnSpan="3"
+                        <TextBlock Grid.Row="5" Grid.ColumnSpan="3"
                                    Text="测试完记得关闭本开关；记录时长/大小达不到上面设定的日志会在停止记录后自动删除，旧日志按天数清理"
                                    FontSize="11" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap"/>
                     </Grid>
-
-                    <!-- 规则说明：并进记录参数这一块；标题 15px —— 比板块大标题 17 小一号，
-                         又比「自定义背景」那种 14px 的小标题大 -->
-                    <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,6,0,0">
-                        <TextBlock Classes="icon" Text="{ci:LI ScrollText}" FontSize="15"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                        <TextBlock Text="{Binding RecordRulesHeader}" FontSize="15" FontWeight="Bold"
-                                   Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                   VerticalAlignment="Center"/>
-                    </StackPanel>
+                    </Expander>
+                    <Expander x:Name="RecordExplanation" Header="{Binding RecordRulesHeader}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                      <StackPanel Spacing="6">
                     <TextBlock Text="• 音量升高时，达到良好、一般、吵闹的阈值才进入对应档位，低于良好为安静。安静滑块限制良好阈值的下限，不单独划档。音量回落时会留出缓冲，避免频繁跳档。" FontSize="13" TextWrapping="Wrap"/>
                     <TextBlock Text="• 达到吵闹阈值的 1.3 倍显示为嘈杂，计数时仍归入吵闹档。只有一般及以上的时长参与累计。" FontSize="13" TextWrapping="Wrap"/>
                     <TextBlock Text="• 一段噪音累计满「起算底线」（默认 1 秒），段结束时结算一次；未达到底线的短段不计数"
@@ -832,6 +822,8 @@
                         <TextBlock Grid.Column="1" Text="免责声明：音量记录仅供参考，可能受教室风扇、空调、开关门、桌椅移动、脚步声等环境杂音影响，不代表真实纪律状况。"
                                    FontSize="12" Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextWrapping="Wrap"/>
                     </Grid>
+                      </StackPanel>
+                    </Expander>
                 </StackPanel>
                 </Border>
                     <Border IsVisible="{Binding IsRecordParamsLocked}"
@@ -932,7 +924,7 @@
                     </StackPanel>
 
                     <Button Content="使用 ClassIsland 管理密码解锁" Tag="ci" Click="UnlockSettings_Click" IsVisible="{Binding CanUnlockViaCi}"/>
-                    <Button Content="停止上传我的算法选择" Click="RevokeUpload_Click" IsVisible="{Binding ShareAlgorithmChoice}"/>
+
                     <TextBlock Text="{Binding PasswordActionStatus}" FontSize="12"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                     <TextBlock Text="先点上面的「解锁」输入密码，再改这些勾选" FontSize="12"
@@ -961,6 +953,13 @@
                     </StackPanel>
                     <TextBlock Text="{Binding ManagementPasswordHint}" FontSize="11" TextWrapping="Wrap"
                                Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+                    <TextBlock Text="数据收集与隐私 · 全局" FontSize="15" FontWeight="SemiBold" Margin="0,10,0,0" IsVisible="{Binding IsCollectionOpen}"/>
+                    <CheckBox IsEnabled="{Binding IsRecordParamsEditable}" IsVisible="{Binding IsCollectionOpen}" Content="同意上传我的算法选择（可选）"
+                              IsChecked="{Binding ShareAlgorithmChoice, Mode=TwoWay}" FontSize="13"/>
+                    <TextBlock Text="{Binding UploadExplanation}" IsVisible="{Binding IsCollectionOpen}"
+                               FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" Margin="24,0,0,0"/>
+                    <Button Content="停止上传我的算法选择" Click="RevokeUpload_Click" IsVisible="{Binding ShareAlgorithmChoice}"/>
                 </StackPanel>
                 </Border>
 
@@ -1362,9 +1361,6 @@
                         IsEnabled="{Binding IsNotifyEditable}">
                 <StackPanel Spacing="8">
 
-                    <!-- 标题行可点：展开状态独立于推送开关，重启后保持 -->
-                    <Button Click="FeishuHeader_Click" Background="Transparent" BorderThickness="0" Padding="0"
-                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Cursor="Hand">
                         <Grid ColumnDefinitions="*,Auto">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <TextBlock Classes="icon" Text="{ci:LI MessageSquare}" FontSize="17"
@@ -1380,11 +1376,7 @@
                                 <TextBlock Text="· by Qute15" FontSize="12" VerticalAlignment="Center"
                                            Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
-                            <TextBlock Grid.Column="1" Text="{Binding FeishuExpanderGlyph}" FontSize="14"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                       VerticalAlignment="Center"/>
                         </Grid>
-                    </Button>
 
                     <CheckBox IsChecked="{Binding EnableFeishuNotify}" FontSize="14">
                         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -1393,13 +1385,16 @@
                         </StackPanel>
                     </CheckBox>
 
-                    <StackPanel Spacing="6" IsVisible="{Binding FeishuContentVisible}"
-                                IsEnabled="{Binding EnableFeishuNotify}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="基本配置 · 全局" FontWeight="SemiBold" Margin="0,6,0,2"/>
                         <TextBlock Text="Webhook 地址：飞书群 → 设置 → 群机器人 → 添加机器人 → 自定义机器人，复制其中的地址填到这里"
                                    FontSize="11" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                        <TextBox Text="{Binding FeishuWebhookUrl}" FontSize="12" Padding="6,4"
-                                 Watermark="https://open.feishu.cn/open-apis/bot/v2/hook/..."/>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                            <TextBox Text="{Binding FeishuWebhookUrl}" FontSize="12" Padding="6,4" PasswordChar="●"
+                                     RevealPassword="{Binding #RevealHook.IsChecked}" Watermark="粘贴群机器人的 Webhook 地址"/>
+                            <ToggleButton Grid.Column="1" x:Name="RevealHook" Content="显示地址"/>
+                        </Grid>
                         <TextBlock Text="签名密钥（机器人开启「签名校验」时填，未开启留空）" FontSize="11" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                         <TextBox Text="{Binding FeishuSecret}" PasswordChar="●" FontSize="12" Padding="6,4"
@@ -1407,7 +1402,7 @@
                         <TextBlock Text="设备 / 班级名称（多台机器区分用，可留空）" FontSize="11" TextWrapping="Wrap"
                                    Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                         <TextBox Text="{Binding DeviceName}" FontSize="12" Padding="6,4" Watermark="如 高一(3)班"/>
-
+                        <TextBlock Text="推送内容" FontWeight="SemiBold" Margin="0,6,0,2"/>
                         <CheckBox IsChecked="{Binding FeishuNotifyNoise}" Content="推送噪音提醒（一般 / 吵闹）" FontSize="13"/>
                         <CheckBox IsChecked="{Binding FeishuNotifyNormal}" IsEnabled="{Binding FeishuNotifyNoise}"
                                   Content="「一般」等级也推送（关闭则只在「吵闹」时推送）" FontSize="13" Margin="20,0,0,0"/>
@@ -1415,6 +1410,7 @@
                         <CheckBox IsChecked="{Binding FeishuLessonSummary}" Content="推送课堂音量统计" FontSize="13"/>
                         <TextBlock FontSize="12" Opacity="0.75" TextWrapping="Wrap"
                                    Text="下课或提前退出时推送本次有效采样的各档时长、占比、计数和最长连续安静时间，不上传录音。"/>
+                        <TextBlock Text="发送选项 · 全局" FontWeight="SemiBold" Margin="0,6,0,2"/>
                         <CheckBox IsChecked="{Binding FeishuDirectConnection}"
                                   Content="直连（不走系统代理；插件发送超时可勾选）" FontSize="13"/>
 
@@ -1458,7 +1454,7 @@
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                     <TextBox Grid.Column="1" Text="{Binding SnitchHotkey}" FontSize="12" Padding="6,4"
                                              Watermark="Ctrl+Alt+R（Ctrl/Alt/Shift/Win + 字母/数字/F1~F24）"/>
-                                    <Button Grid.Column="2" Content="🚨 测试" Click="TestSnitch_Click"
+                                    <Button IsEnabled="{Binding EnableFeishuNotify}" Grid.Column="2" Content="🚨 测试" Click="TestSnitch_Click"
                                             CornerRadius="6" Padding="8,4" Cursor="Hand"/>
                                 </Grid>
                                 <TextBlock Text="{Binding SnitchTestStatus}" FontSize="12"
@@ -1468,7 +1464,7 @@
                         </Border>
 
                         <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,4,0,0">
-                            <Button Content="测试发送" Click="TestFeishu_Click" CornerRadius="6" Padding="10,5" Cursor="Hand"/>
+                            <Button IsEnabled="{Binding EnableFeishuNotify}" Content="测试发送" Click="TestFeishu_Click" CornerRadius="6" Padding="10,5" Cursor="Hand"/>
                             <TextBlock Text="{Binding FeishuTestStatus}" VerticalAlignment="Center" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -1715,6 +1711,26 @@
                         </StackPanel>
                     </StackPanel>
                 </Grid>
+            </Border>
+        </Grid>
+        <Grid x:Name="SceneDialog" Grid.ColumnSpan="2" IsVisible="False" Background="#66000000">
+            <Border x:Name="SceneSheet" MaxWidth="400" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Margin="12" Padding="20" CornerRadius="12" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}">
+                <ScrollViewer MaxHeight="430">
+                    <StackPanel Spacing="12">
+                        <TextBlock x:Name="SceneDialogTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="SceneQuestion" FontSize="13" TextWrapping="Wrap"/>
+                        <TextBox x:Name="SceneNameBox" Watermark="场景名称，例如早读" MaxLength="20"/>
+                        <TextBlock x:Name="SceneBaseLabel" Text="基于以下场景创建"/>
+                        <ComboBox x:Name="SceneBase" HorizontalAlignment="Stretch"/>
+                        <TextBlock x:Name="SceneError" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" TextWrapping="Wrap"/>
+                        <WrapPanel HorizontalAlignment="Right">
+                            <Button Content="取消" Click="CancelSceneDialog" Margin="0,4,6,0"/>
+                            <Button x:Name="DiscardChanges" Content="放弃" Click="DiscardSceneDialog" Margin="0,4,6,0"/>
+                            <Button x:Name="SceneConfirm" Click="ConfirmSceneDialog" Margin="0,4,0,0"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
         </Grid>
     </Grid>

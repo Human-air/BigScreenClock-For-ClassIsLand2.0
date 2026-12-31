@@ -124,6 +124,12 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         ConnectThreshold(NoiseLevel.Good, GoodThresholdSlider, GoodThresholdBox);
         ConnectThreshold(NoiseLevel.Normal, NormalThresholdSlider, NormalThresholdBox);
         ConnectThreshold(NoiseLevel.Noisy, NoisyThresholdSlider, NoisyThresholdBox);
+        TrackGesture(Sensitivity);
+        Sensitivity.ValueChanged += (_, e) =>
+        {
+            if (!_syncingThresholds && IsLoaded && _sensitivityBase != null)
+                ChangeVolume(_sensitivityBase.Scale(e.NewValue), sensitivity: true);
+        };
         _earthquakePluginAvailable = CheckEarthquakePlugin();
         _earthquakeCheck.Tick += RefreshEarthquakeAvailability;
         try { _clockViewModel = Plugin.ServiceProvider?.GetService<FullScreenClockViewModel>(); } catch { }
@@ -149,7 +155,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             HookPositionLimits();
             HookLayoutSliders();
             NotifyThresholdsChanged();
+            RefreshSceneControls();
             SubscribeSharedEvents();
+            AttachMeterOwner();
             if (Category == RunCategory) RefreshDiagnostics();
             if (ShowCameraReminder && CameraDevices.Count == 0) _ = LoadCameraDevicesAsync();
             if (!Embedded)
@@ -162,7 +170,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         };
         Unloaded += (_, _) =>
         {
-            EndCalibration();
+            DetachMeterOwner();
+            CloseSceneDialog();
+            RevealHook.IsChecked = false;
             _earthquakeCheck.Stop();
             _previewSurface?.SuspendVisualWork();
             UnhookPositionLimits();
@@ -322,13 +332,18 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (!_syncingThresholds && !_settings.ApplyingScene && e.PropertyName is
+            nameof(PluginSettings.DecibelQuietThreshold) or nameof(PluginSettings.DecibelGoodThreshold)
+            or nameof(PluginSettings.DecibelNormalThreshold) or nameof(PluginSettings.DecibelNoisyThreshold))
+        {
+            _undo = null;
+            NotifyThresholdsChanged();
+        }
         if (e.PropertyName == nameof(PluginSettings.ShowPerformanceOverlay)) OnPropertyChanged(nameof(ShowPerformanceOverlay));
         if (e.PropertyName == nameof(PluginSettings.Scenes)) RefreshSceneControls();
-        if (e.PropertyName is nameof(PluginSettings.BackgroundEnabled) or nameof(PluginSettings.BackgroundImageFile))
-        {
-            OnPropertyChanged(nameof(BackgroundStatus));
-            OnPropertyChanged(nameof(GlassAvailable));
-        }
+        else if (!_settings.ApplyingScene && e.PropertyName != nameof(PluginSettings.RuntimeGlassAppearance))
+            ScheduleSceneRefresh();
+
         if (e.PropertyName == nameof(PluginSettings.ClockBrightness))
         {
             OnPropertyChanged(nameof(ClockBrightness));
@@ -933,7 +948,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
     private void NotifyGlassAppearance()
     {
-        OnPropertyChanged(nameof(BackgroundStatus));
+        ScheduleSceneRefresh();
         OnPropertyChanged(nameof(GlassModeIndex));
         OnPropertyChanged(nameof(IsOpacityRowVisible));
         OnPropertyChanged(nameof(IsGrainRowVisible));
@@ -1142,7 +1157,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
 
         _layoutSliders.AddRange(new[]
         {
-            SceneBrightnessSlider, ClockBrightnessSlider, ClockFontSlider, CourseInfoFontSlider, CountFontSlider,
+            ClockBrightnessSlider, ClockFontSlider, CourseInfoFontSlider, CountFontSlider,
             ClockPositionSlider, VolumePositionSlider, CourseInfoPositionSlider, CameraAlertFontSlider,
             VisibleWidthSlider,
             BackgroundDimSlider, GlassOpacitySlider, GlassBlurRadiusSlider,
@@ -1452,30 +1467,26 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
     }
 
     // ===== 教室音量阈值 =====
-
-    // 四个滑块的 -3 到 0 均对应 RMS 0.001 到 1，低值区仍能精细调整。
-    private const double ThresholdMin = 0.001;
-    private const double ThresholdMax = 1.0;
     private bool _syncingThresholds;
+    private RoomCalibration? _undo, _dragOrigin, _sensitivityBase;
+    private readonly List<(Slider Slider, TextBox Box)> _thresholds = [];
 
     private void ConnectThreshold(NoiseLevel level, Slider slider, TextBox box)
     {
-        slider.ValueChanged += (_, e) =>
+        _thresholds.Add((slider, box));
+        TrackGesture(slider);
+        void Set(double value)
         {
-            if (!_syncingThresholds && IsLoaded) SetThreshold(level, Math.Pow(10, e.NewValue));
-        };
-
-        // 输入完整小数后再提交，避免刚输入 0 就被改成前一档的值。
+            if (!double.IsFinite(value) || _syncingThresholds || !IsLoaded) return;
+            ChangeVolume(RoomCalibration.Read(_settings).Ordered().Change((int)level, value));
+        }
+        slider.ValueChanged += (_, e) => Set(Math.Pow(10, e.NewValue));
         void Commit()
         {
-            // 只点进又离开时，保留滑块设置的小数精度。
-            if (box.Text == Math.Pow(10, slider.Value).ToString("F4")) return;
-            if (double.TryParse(box.Text, out var value) && double.IsFinite(value))
-                SetThreshold(level, value);
-            else
-                NotifyThresholdsChanged();
+            if (_syncingThresholds || !IsLoaded || box.Text == Math.Pow(10, slider.Value).ToString("F4")) return;
+            if (double.TryParse(box.Text, out var value) && double.IsFinite(value)) Set(value);
+            else NotifyThresholdsChanged();
         }
-
         box.LostFocus += (_, _) => Commit();
         box.KeyDown += (_, e) =>
         {
@@ -1485,41 +1496,78 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         };
     }
 
-    private void SetThreshold(NoiseLevel level, double value)
+    private void TrackGesture(Slider slider)
     {
-        if (_syncingThresholds || !double.IsFinite(value)) return;
-
-        // 拖动和手输共用同一规则。下调止于前一档，上调时只推高被超过的档位。
-        value = Math.Clamp(value, ThresholdMin, ThresholdMax);
-        var quiet = level == NoiseLevel.Quiet ? value : _settings.DecibelQuietThreshold;
-        var good = Math.Max(quiet, level == NoiseLevel.Good ? value : _settings.DecibelGoodThreshold);
-        var normal = Math.Max(good, level == NoiseLevel.Normal ? value : _settings.DecibelNormalThreshold);
-        var noisy = Math.Max(normal, level == NoiseLevel.Noisy ? value : _settings.DecibelNoisyThreshold);
-
-        // 从高到低写入，避免监听端在联动过程中读到倒置的阈值。
-        if (_settings.DecibelNoisyThreshold != noisy) _settings.DecibelNoisyThreshold = noisy;
-        if (_settings.DecibelNormalThreshold != normal) _settings.DecibelNormalThreshold = normal;
-        if (_settings.DecibelGoodThreshold != good) _settings.DecibelGoodThreshold = good;
-        if (_settings.DecibelQuietThreshold != quiet) _settings.DecibelQuietThreshold = quiet;
-        NotifyThresholdsChanged();
+        slider.AddHandler(PointerPressedEvent, (_, _) => _dragOrigin = RoomCalibration.Read(_settings), RoutingStrategies.Tunnel, true);
+        slider.AddHandler(PointerReleasedEvent, (_, _) => _dragOrigin = null, RoutingStrategies.Bubble, true);
+        slider.AddHandler(PointerCaptureLostEvent, (_, _) => _dragOrigin = null, RoutingStrategies.Bubble, true);
     }
 
-    private void NotifyThresholdsChanged()
+    private void ChangeVolume(RoomCalibration value, bool sensitivity = false, bool undo = false)
     {
-        // 连续越界时存储的值可能没变，仍须把滑块和输入框一起还原到实际值。
-        static void Sync(Slider slider, TextBox box, double value)
+        if (IsRecordParamsLocked) { NotifyThresholdsChanged(); return; }
+        var previous = RoomCalibration.Read(_settings);
+        if (previous != value)
         {
-            slider.Value = Math.Log10(value);
-            box.Text = value.ToString("F4");
+            _undo = undo ? null : _dragOrigin ?? previous;
+            _syncingThresholds = true;
+            try { value.Apply(_settings); }
+            finally { _syncingThresholds = false; }
         }
+        NotifyThresholdsChanged(!sensitivity);
+    }
 
+    private void UndoVolume(object? sender, RoutedEventArgs e)
+    {
+        if (_undo is { } saved) ChangeVolume(saved, undo: true);
+    }
+
+    private void BaselineVolume(object? sender, RoutedEventArgs e)
+    {
+        if (_settings.Scenes.Original is { } s)
+            ChangeVolume(new RoomCalibration(s.Quiet, s.Good, s.Normal, s.Noisy));
+    }
+
+    private void DefaultVolume(object? sender, RoutedEventArgs e) => ChangeVolume(RoomCalibration.Read(new PluginSettings()));
+
+    private void NotifyThresholdsChanged(bool resetSensitivity = true)
+    {
         _syncingThresholds = true;
         try
         {
-            Sync(QuietThresholdSlider, QuietThresholdBox, _settings.DecibelQuietThreshold);
-            Sync(GoodThresholdSlider, GoodThresholdBox, _settings.DecibelGoodThreshold);
-            Sync(NormalThresholdSlider, NormalThresholdBox, _settings.DecibelNormalThreshold);
-            Sync(NoisyThresholdSlider, NoisyThresholdBox, _settings.DecibelNoisyThreshold);
+            var actual = RoomCalibration.Read(_settings);
+            var current = actual.Ordered();
+            var values = actual.Values;
+            // .13 允许多档重合。原样显示并允许向外拖开，只有明确调整后才校正。
+            var tight = values.Zip(values.Skip(1), (left, right) => right - left).Any(gap => gap < .00019999);
+            ThresholdHint.IsVisible = tight;
+            BaselineVolumeButton.IsVisible = _settings.Scenes.Original != null;
+            for (var i = 0; i < _thresholds.Count; i++)
+            {
+                var (slider, box) = _thresholds[i];
+                var (min, max) = current.Range(i);
+                var displayed = Math.Clamp(values[i], .001, 1);
+                // 先扩展再收缩，跨场景大幅跳变时不会被旧边界挡住。
+                var lo = Math.Log10(Math.Min(min, displayed));
+                var hi = Math.Log10(Math.Max(max, displayed));
+                if (lo > slider.Maximum) slider.Maximum = hi;
+                slider.Minimum = lo;
+                slider.Maximum = hi;
+                slider.IsEnabled = hi > lo;
+                slider.Value = Math.Log10(displayed);
+                box.Text = values[i].ToString("F4");
+            }
+            if (resetSensitivity || _sensitivityBase == null)
+            {
+                _sensitivityBase = current;
+                var bounds = current.SensitivityBounds();
+                Sensitivity.Minimum = Math.Max(-3, bounds.Min);
+                Sensitivity.Maximum = Math.Min(3, bounds.Max);
+                Sensitivity.Value = 0;
+                Sensitivity.IsEnabled = Sensitivity.Maximum > Sensitivity.Minimum;
+            }
+            SensitivityValue.Text = Math.Abs(Sensitivity.Value) < .0001 ? "基准" : $"{Math.Pow(2, Sensitivity.Value):0.##} 倍";
+            UndoVolumeButton.IsEnabled = _undo != null;
         }
         finally { _syncingThresholds = false; }
     }
@@ -2129,6 +2177,9 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
         OnPropertyChanged(nameof(HasSettingsPassword));
         OnPropertyChanged(nameof(PasswordStatusText));
         OnPropertyChanged(nameof(SceneControlsLocked));
+        if (SceneControlsLocked) CloseSceneDialog();
+        if (IsRecordParamsLocked) _calibration?.Interrupt();
+        ScheduleSceneRefresh();
         OnPropertyChanged(nameof(IsShowSwitchesEditable));
         OnPropertyChanged(nameof(IsRecordParamsEditable));
         OnPropertyChanged(nameof(IsAppearanceEditable));
@@ -2521,21 +2572,7 @@ public partial class SettingsPage : SettingsPageBase, INotifyPropertyChanged
             if (_settings.EnableFeishuNotify == value) return;
             _settings.EnableFeishuNotify = value;
             OnPropertyChanged(nameof(EnableFeishuNotify));
-            OnPropertyChanged(nameof(FeishuContentVisible));
-            OnPropertyChanged(nameof(FeishuExpanderGlyph));
         }
-    }
-
-    /// <summary>展开状态独立于推送开关，启用后也允许折叠。</summary>
-    public bool FeishuContentVisible => _settings.FeishuSectionExpanded;
-
-    public string FeishuExpanderGlyph => FeishuContentVisible ? "▾" : "▸";
-
-    private void FeishuHeader_Click(object? sender, RoutedEventArgs e)
-    {
-        _settings.FeishuSectionExpanded = !_settings.FeishuSectionExpanded;
-        OnPropertyChanged(nameof(FeishuContentVisible));
-        OnPropertyChanged(nameof(FeishuExpanderGlyph));
     }
 
     public string FeishuWebhookUrl

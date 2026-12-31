@@ -44,10 +44,12 @@ public class NoiseLevelSlotItem : INotifyPropertyChanged
             OnPropertyChanged(nameof(IsCurrent));
             OnPropertyChanged(nameof(TextBrush));
             OnPropertyChanged(nameof(TextFontSize));
+            OnPropertyChanged(nameof(TextWeight));
         }
     }
 
     /// <summary>当前档位放大、其余缩小。</summary>
+    public FontWeight TextWeight => IsCurrent ? FontWeight.Bold : FontWeight.Medium;
     public double TextFontSize => IsCurrent ? 20 : 16;
 
     public event PropertyChangedEventHandler? PropertyChanged;

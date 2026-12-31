@@ -41,8 +41,9 @@ public partial class SettingsPage
                     "显示开关" => "显示与提醒",
                     "音量检测" => "教室音量 麦克风 阈值",
                     "记录参数" => "吵闹计数 课堂统计 教室音量与吵闹计数",
-                    "场景模式" => "场景与运行",
-                    "访问保护" => "保护与迁移",
+                    "场景模式" => "场景与运行 午休 晚自习 自定义 早读",
+                    "访问保护" => "保护与迁移 迁移与保护 密码 隐私",
+                    "调试日志" => "日志保留",
                     AppearanceCategory => "外观与布局",
                     "玻璃效果" => "液态玻璃 磨砂 半透明",
                     "界面动画" => "过渡 动效 快速设置 弹窗 关于",
@@ -57,6 +58,7 @@ public partial class SettingsPage
                 _labels.Add(new SettingLabel(group, title, $"{title} {aliases} {group}", target));
             }
         }
+        _labels.Add(new SettingLabel("教室音量", "记录规则", "记录规则 计数说明", RecordExplanation));
         SettingQuery.TextChanged += (_, _) => RefreshSearch();
     }
 
@@ -97,6 +99,7 @@ public partial class SettingsPage
 
     internal bool ClearSearch()
     {
+        if (SceneDialog.IsVisible) { CloseSceneDialog(); return true; }
         if (string.IsNullOrEmpty(SettingQuery.Text)) return false;
         SettingQuery.Clear();
         return true;
@@ -115,14 +118,14 @@ public partial class SettingsPage
     private void JumpToSetting(string group, Control target)
     {
         Navigate(group);
+        if (target is Expander header) header.IsExpanded = true;
         foreach (var parent in target.GetLogicalAncestors())
         {
             if (parent == CourseInfoOptions) IsCourseInfoSectionExpanded = true;
             if (parent == ReminderOptions) IsReminderSectionExpanded = true;
             if (parent == CameraOptions) IsCameraSectionExpanded = true;
             if (parent == BackgroundOptions) IsBackgroundSectionExpanded = true;
-            if (parent == SectionFeishu && !FeishuContentVisible && !IsNotifyLocked)
-                FeishuHeader_Click(null, new RoutedEventArgs());
+            if (parent is Expander expander) expander.IsExpanded = true;
         }
         Dispatcher.UIThread.Post(() =>
         {

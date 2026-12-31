@@ -7,7 +7,7 @@ namespace EveningSelfStudyClock.Models;
 /// （存取动作在 <see cref="EveningSelfStudyClock.Helpers.ClockThemeApplier"/> 里，
 ///   本类保持零依赖、可被单元测试直接编译。）
 /// </summary>
-public sealed class ThemeColorSet
+public sealed record ThemeColorSet
 {
     public string Background { get; set; } = "#000000";
     public string Font { get; set; } = "#FFFFFF";

@@ -1,111 +1,163 @@
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
+using EveningSelfStudyClock.Models;
 using EveningSelfStudyClock.NoiseDetection;
 using EveningSelfStudyClock.Services;
+using EveningSelfStudyClock.Views;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace EveningSelfStudyClock.Settings;
 
 public partial class SettingsPage
 {
-    private enum Phase { Idle, Ready, Quiet, Waiting, Talking, Review }
-    private Phase _phase;
-    private readonly List<double> _quiet = [], _talking = [];
     private DecibelMeterService? _meter;
-    private RoomCalibration? _proposal;
-    private double _elapsed;
-    private long _deadline;
-    private DispatcherTimer? _timeout;
+    private CalibrationPanel? _calibration;
+    private readonly DispatcherTimer _inputGuard = new() { Interval = TimeSpan.FromSeconds(1) };
+    private long _lastReading;
+    private int _shownSlot = -1;
+    private static readonly IBrush[] BandColors =
+        { Brushes.LimeGreen, Brushes.YellowGreen, Brushes.Goldenrod, Brushes.DarkOrange, Brushes.IndianRed };
 
-    private void Calibrate(object? sender, RoutedEventArgs e)
+    private Window? _meterOwner;
+
+    private void AttachMeterOwner()
     {
-        if (IsRecordParamsLocked)
-        {
-            EndCalibration("请先解锁记录参数。");
-            return;
-        }
-        switch (_phase)
-        {
-            case Phase.Idle:
-                _phase = Phase.Ready;
-                CalibrationButton.Content = "开始安静采样";
-                CancelCalibration.IsVisible = true;
-                Message("先保持安静，再正常交流，各采样 20 秒。期间暂停计数和统计，只分析音量，不保存录音。");
-                break;
-            case Phase.Ready:
-                _meter = Plugin.ServiceProvider?.GetService<DecibelMeterService>();
-                if (_meter == null || !_meter.BeginCalibration(AcceptSample))
-                {
-                    EndCalibration("无法开始校准，请检查麦克风或其他正在进行的校准。");
-                    return;
-                }
-                _timeout = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-                _timeout.Tick += CheckInput;
-                _timeout.Start();
-                StartPhase(Phase.Quiet);
-                break;
-            case Phase.Waiting:
-                StartPhase(Phase.Talking);
-                break;
-            case Phase.Review when _proposal is { } result:
-                _settings.DecibelQuietThreshold = result.Quiet;
-                _settings.DecibelGoodThreshold = result.Good;
-                _settings.DecibelNormalThreshold = result.Normal;
-                _settings.DecibelNoisyThreshold = result.Noisy;
-                NotifyThresholdsChanged();
-                EndCalibration("已应用建议阈值，可在下方微调。");
-                break;
-        }
+        _meterOwner = TopLevel.GetTopLevel(this) as Window;
+        if (_meterOwner != null) _meterOwner.PropertyChanged += MeterVisibilityChanged;
+        base.PropertyChanged += MeterVisibilityChanged;
+        UpdateMeterWatch();
     }
 
-    private void StartPhase(Phase phase)
+    private void DetachMeterOwner()
     {
-        _phase = phase;
-        _elapsed = 0;
-        _deadline = Environment.TickCount64 + 35000;
-        CalibrationProgress.Value = 0;
-        CalibrationProgress.IsVisible = true;
-        CalibrationButton.IsVisible = false;
-        CancelCalibration.Content = "停止采样";
-        Message(phase == Phase.Quiet ? "请保持教室安静 20 秒。" : "请保持正常交流 20 秒。");
+        if (_meterOwner != null) _meterOwner.PropertyChanged -= MeterVisibilityChanged;
+        base.PropertyChanged -= MeterVisibilityChanged;
+        _meterOwner = null;
+        StopMeterWatch();
+    }
+
+    private void MeterVisibilityChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty)
+            UpdateMeterWatch();
+    }
+
+    private void UpdateMeterWatch()
+    {
+        if (!IsLoaded || !IsEffectivelyVisible || _previewOnly || Category != "教室音量" ||
+            _meterOwner is not { IsVisible: true, WindowState: not WindowState.Minimized })
+        {
+            StopMeterWatch();
+            return;
+        }
+        if (_meter != null) return;
+        var meter = Plugin.ServiceProvider?.GetService<DecibelMeterService>();
+        if (meter == null || !meter.Watch(ShowReading))
+        {
+            NoInput(meter?.NoiseLevelText ?? "无法连接麦克风");
+            return;
+        }
+        _meter = meter;
+        MeterInput.Text = meter.FallbackInput.Length > 0 ? "备用麦克风 · " + meter.FallbackInput : "系统默认麦克风";
+        RetryMeter.IsVisible = false;
+        MeterValue.Text = "等待输入";
+        _lastReading = Environment.TickCount64;
+        _inputGuard.Tick += CheckInput;
+        _inputGuard.Start();
+    }
+
+    private void ShowReading(double rms, int slot, double progress)
+    {
+        _lastReading = Environment.TickCount64;
+        LiveBar.Value = progress;
+        MeterValue.Text = $"{rms:F4}   {NoiseLevelDisplay.SlotNames[slot]}";
+        if (slot != _shownSlot)
+        {
+            _shownSlot = slot;
+            LiveBar.Foreground = BandColors[slot];
+            for (var i = 0; i < Bands.Children.Count; i++)
+            {
+                var label = (TextBlock)Bands.Children[i];
+                label.FontWeight = i == slot ? FontWeight.Bold : FontWeight.Normal;
+                label.Opacity = i == slot ? 1 : .66;
+            }
+        }
+        _calibration?.ShowReading(rms, slot, progress, BandColors[slot]);
+    }
+
+    private void NoInput(string message)
+    {
+        LiveBar.Value = 0;
+        MeterInput.Text = message;
+        MeterValue.Text = "—";
+        RetryMeter.IsVisible = true;
     }
 
     private void CheckInput(object? sender, EventArgs e)
     {
-        if (_meter?.IsCalibrating(AcceptSample) != true || Environment.TickCount64 >= _deadline)
-            EndCalibration("采样中断或等待超时，已恢复原设置。");
+        if (_meter?.IsMonitoring != true || Environment.TickCount64 - _lastReading > 5000 ||
+            (_calibration != null && !_meter.IsCalibrating(AcceptSample)))
+        {
+            StopMeterWatch();
+            NoInput("输入中断，请检查麦克风或重新连接。");
+        }
     }
 
-    private void AcceptSample(double rms, double seconds)
-    {
-        if (_phase is not (Phase.Quiet or Phase.Talking)) return;
-        (_phase == Phase.Quiet ? _quiet : _talking).Add(rms);
-        _elapsed += seconds;
-        CalibrationProgress.Value = _elapsed;
-        if (_elapsed < 20 - 1e-6) return;
-        CalibrationProgress.IsVisible = false;
-        CalibrationButton.IsVisible = true;
-        if (_phase == Phase.Quiet)
-        {
-            CancelCalibration.Content = "取消";
-            _phase = Phase.Waiting;
-            _deadline = Environment.TickCount64 + 60000;
-            CalibrationButton.Content = "开始交流采样";
-            Message("安静采样完成。请在一分钟内开始正常交流采样，等待期间计数仍暂停。");
-            return;
-        }
+    private void RetryInput(object? sender, RoutedEventArgs e) => UpdateMeterWatch();
+    private void AcceptSample(double rms, double seconds) => _calibration?.Sample(rms, seconds);
 
-        _proposal = RoomCalibration.Estimate(_quiet, _talking);
-        ReleaseInput();
-        if (_proposal is not { } p)
+    private void StopMeterWatch()
+    {
+        _inputGuard.Stop();
+        _inputGuard.Tick -= CheckInput;
+        _calibration?.Interrupt();
+        _meter?.Unwatch(ShowReading);
+        _meter = null;
+    }
+
+    private void Calibrate(object? sender, RoutedEventArgs e)
+    {
+        if (IsRecordParamsLocked || _calibration != null) return;
+        UpdateMeterWatch();
+        if (_meter == null || _clockViewModel == null || TopLevel.GetTopLevel(this) is not Window owner)
         {
-            EndCalibration("两次音量太接近或输入异常，请检查麦克风后重试。原阈值已保留。");
+            Message("请检查麦克风和大屏时钟状态。");
             return;
         }
-        CancelCalibration.Content = "取消";
-        _phase = Phase.Review;
-        CalibrationButton.Content = "应用建议";
-        Message($"已恢复检测。建议阈值　安静 {p.Quiet:F4}　良好 {p.Good:F4}　一般 {p.Normal:F4}　吵闹 {p.Noisy:F4}");
+        var meter = _meter;
+        if (!meter.BeginCalibration(AcceptSample))
+        {
+            Message("无法开始校准，请检查麦克风或是否已有校准任务。");
+            return;
+        }
+        Message("");
+        var scene = _settings.Scenes.Key;
+        try
+        {
+            var panel = new CalibrationPanel(_settings, meter, CurrentSceneName);
+            _calibration = panel;
+            panel.Finished += (proposal, status) =>
+            {
+                if (_calibration != panel) return;
+                _calibration = null;
+                meter.EndCalibration(AcceptSample);
+                if (proposal != null && _settings.Scenes.Key == scene && !IsRecordParamsLocked)
+                    ChangeVolume(proposal);
+                Message(status);
+            };
+            panel.Open(owner, _clockViewModel);
+        }
+        catch (Exception ex)
+        {
+            _calibration?.Interrupt();
+            _calibration = null;
+            meter.EndCalibration(AcceptSample);
+            Helpers.BackgroundDiagnostics.Write("calibration-open", "action=show", ex);
+            Message("无法打开校准界面，原阈值已保留。");
+        }
     }
 
     private void Message(string text)
@@ -114,33 +166,10 @@ public partial class SettingsPage
         CalibrationMessage.IsVisible = text.Length != 0;
     }
 
-    private void ReleaseInput()
-    {
-        _timeout?.Stop();
-        _timeout = null;
-        _meter?.EndCalibration(AcceptSample);
-        _meter = null;
-        _quiet.Clear();
-        _talking.Clear();
-    }
-
-    private void CancelCalibrationClick(object? sender, RoutedEventArgs e) => EndCalibration();
-
-    private void EndCalibration(string status = "")
-    {
-        ReleaseInput();
-        _proposal = null;
-        _phase = Phase.Idle;
-        CalibrationButton.Content = "环境校准";
-        CalibrationButton.IsVisible = true;
-        CancelCalibration.Content = "取消";
-        CancelCalibration.IsVisible = CalibrationProgress.IsVisible = false;
-        Message(status);
-    }
-
     private void ReadStatistics(object? sender, RoutedEventArgs e)
     {
         StatisticsText.IsVisible = !StatisticsText.IsVisible;
+        if (!StatisticsText.IsVisible) { SettingsBands.IsVisible = false; return; }
         if (_clockViewModel?.Statistics is { } stats)
         {
             StatisticsText.Text = (_clockViewModel.IsPreviousLesson ? "上次记录　" : "本节课　") + stats.Summary;

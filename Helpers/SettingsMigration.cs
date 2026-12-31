@@ -52,6 +52,7 @@ internal static class SettingsMigration
         var data = JsonSerializer.SerializeToNode(settings)!.AsObject();
         foreach (var property in LocalProperties)
             data.Remove(property);
+        PrepareScenes(data, null);
 
         return JsonSerializer.SerializeAsync(destination, new JsonObject
         {
@@ -131,6 +132,23 @@ internal static class SettingsMigration
         }
     }
 
+    // 场景只迁移显示参数，不导出或接受其他电脑的本地图片文件名。
+    private static void PrepareScenes(JsonObject data, string? localFile)
+    {
+        if (data[nameof(PluginSettings.Scenes)] is not JsonObject scenes) return;
+        void ReplaceImage(JsonNode? profile)
+        {
+            if (profile?["Options"] is not JsonObject options) return;
+            if (localFile == null) options.Remove("WallpaperFile");
+            else options["WallpaperFile"] = localFile;
+        }
+        foreach (var key in new[] { "Original", "Nap", "Study" }) ReplaceImage(scenes[key]);
+        if (scenes["Custom"] is JsonArray list)
+            foreach (var row in list) ReplaceImage(row?["Profile"]);
+        if (scenes["Drafts"] is JsonObject drafts)
+            foreach (var row in drafts) ReplaceImage(row.Value);
+    }
+
     private static PluginSettings Merge(PluginSettings current, JsonObject source)
     {
         var merged = JsonSerializer.SerializeToNode(current)!.AsObject();
@@ -143,6 +161,14 @@ internal static class SettingsMigration
                 merged[property] = value?.DeepClone();
             }
         }
-        return merged.Deserialize<PluginSettings>()!;
+        if (source.ContainsKey(nameof(PluginSettings.Scenes))) PrepareScenes(merged, current.BackgroundImageFile);
+        var result = merged.Deserialize<PluginSettings>()!;
+        var scenes = result.Scenes;
+        if (scenes.Custom == null || scenes.Drafts == null || scenes.Names == null ||
+            scenes.Custom.Any(x => x == null || x.Profile == null || !Guid.TryParse(x.Id, out _) || string.IsNullOrWhiteSpace(x.Name)) ||
+            scenes.Custom.DistinctBy(x => x.Id).Count() != scenes.Custom.Count ||
+            !scenes.Choices().Any(x => x.Key == scenes.Key))
+            throw new InvalidDataException("场景配置无效。");
+        return result;
     }
 }

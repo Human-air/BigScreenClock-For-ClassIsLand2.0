@@ -29,15 +29,12 @@ public partial class SettingsPage
     private void SetupNavigation()
     {
         AddGroup("显示开关", "课程信息、课表、日期、天气和摄像头", SectionShowSwitches);
-        AddGroup("触发课程", "选择自动打开大屏时钟的课程", SectionTriggerCourse);
-        AddGroup(RunCategory, "界面动画、最小化和诊断中心", SectionRun, SectionDiagnostics);
-        AddGroup("音量检测", "麦克风、环境校准和音量阈值", SectionVolume);
-        AddGroup("记录参数", "吵闹计数、记录规则和课堂统计", SectionRecordParams);
-        AddGroup("场景模式", "午休、晚自习和自定义预设", SectionScenes);
-        AddGroup("设置迁移", "导出设置或从其他电脑导入", SectionMigration);
-        AddGroup("访问保护", "管理密码和受保护的设置", SectionProtection);
+        AddGroup(RunCategory, "触发课程、界面动画、最小化和诊断中心", SectionTriggerCourse, SectionRun, SectionDiagnostics);
+        AddGroup("教室音量", "音量检测、环境校准、记录参数和课堂统计", SectionVolume, SectionRecordParams);
+        AddGroup("场景模式", "午休、晚自习和自定义场景", SectionScenes);
         AddGroup(AppearanceCategory, "主题、背景、玻璃效果和组件位置", SectionAppearance);
         AddGroup("飞书推送", "提醒、课堂汇总和机器人设置", SectionFeishu);
+        AddGroup("迁移与保护", "设置迁移、访问保护和数据收集", SectionMigration, SectionProtection);
         if (!Embedded) RootGrid.SizeChanged += (_, _) => AdaptColumns();
     }
 
@@ -67,9 +64,10 @@ public partial class SettingsPage
     internal void Navigate(string? name)
     {
         SettingQuery.Clear();
+        RevealHook.IsChecked = false;
         if (Category == name) return;
-        EndCalibration();
-        StatisticsText.IsVisible = false;
+        StopMeterWatch();
+        StatisticsText.IsVisible = SettingsBands.IsVisible = false;
         if (IsLoaded) _positions[Category ?? ""] = ScrollPosition;
         Category = name;
         Categories.IsVisible = name == null;
@@ -78,7 +76,9 @@ public partial class SettingsPage
         foreach (var (key, sections) in _groups)
             foreach (var section in sections) section.IsVisible = key == name;
         if (!IsLoaded) return;
+        UpdateMeterWatch();
         if (name == RunCategory) RefreshDiagnostics();
+        if (name == "场景模式") RenderScenes();
         Dispatcher.UIThread.Post(() =>
         {
             if (Category == name && IsLoaded) ScrollPosition = _positions.GetValueOrDefault(name ?? "");
@@ -88,7 +88,7 @@ public partial class SettingsPage
     private void TogglePreview(object? sender, RoutedEventArgs e)
     {
         _previewOnly = !_previewOnly;
-        if (_previewOnly) EndCalibration();
+        UpdateMeterWatch();
         AdaptColumns();
     }
 
@@ -96,7 +96,7 @@ public partial class SettingsPage
     {
         var width = RootGrid.Bounds.Width;
         var narrow = width < 700;
-        if (!narrow) _previewOnly = false;
+        if (!narrow && _previewOnly) { _previewOnly = false; UpdateMeterWatch(); }
         PreviewToggle.IsVisible = narrow;
         PreviewToggle.Content = _previewOnly ? "返回设置" : "预览与更新说明";
         OptionsPanel.IsVisible = !_previewOnly;

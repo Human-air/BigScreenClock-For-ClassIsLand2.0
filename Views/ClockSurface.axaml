@@ -113,7 +113,7 @@
                                TextWrapping="NoWrap" VerticalAlignment="Center"/>
                 </ScrollViewer>
                 <StackPanel x:Name="DateBlock" Grid.Column="2" Margin="28,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center"
-                            TextElement.FontFamily="{Binding ClockFontFamily}" TextElement.Foreground="{Binding FontColor}">
+                            TextElement.FontWeight="Normal" TextElement.Foreground="{Binding FontColor}">
                     <TextBlock Text="{Binding CurrentDate}" FontSize="22" FontFeatures="{Binding ClockFontFeatures}"
                                HorizontalAlignment="Right" IsVisible="{Binding ShowGregorianDate}"/>
                     <!-- 农历行：只有显示模式包含农历时出现，永远在公历下面 -->
@@ -290,7 +290,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding Text}" Foreground="{Binding TextBrush}" FontWeight="Bold"
+                                <TextBlock Text="{Binding Text}" Foreground="{Binding TextBrush}" FontWeight="{Binding TextWeight}"
                                            HorizontalAlignment="Center"
                                            FontSize="{Binding TextFontSize}"/>
                             </DataTemplate>

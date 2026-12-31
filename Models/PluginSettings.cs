@@ -17,11 +17,12 @@ public class PluginSettings : INotifyPropertyChanged
             var previous = _scenes;
             _scenes = value ?? new();
             OnPropertyChanged();
-            if (previous.Active != _scenes.Active)
+            if (previous.Key != _scenes.Key)
                 OnPropertyChanged(nameof(ActiveScene));
         }
     }
 
+    internal void RefreshScene() => OnPropertyChanged(nameof(ActiveScene));
     [JsonIgnore] internal bool ApplyingScene { get; set; }
     [JsonIgnore] internal ClockScene ActiveScene => Scenes.Active;
 

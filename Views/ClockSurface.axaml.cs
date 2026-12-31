@@ -32,6 +32,7 @@ public partial class ClockSurface : UserControl
     public static readonly StyledProperty<bool> IsPreviewProperty =
         AvaloniaProperty.Register<ClockSurface, bool>(nameof(IsPreview));
 
+    internal bool IsCalibration { get; init; }
     public bool IsPreview
     {
         get => GetValue(IsPreviewProperty);
@@ -606,7 +607,7 @@ public partial class ClockSurface : UserControl
     private void UpdatePreviewPlaceholders()
     {
         var vm = DataContext as FullScreenClockViewModel;
-        var preview = IsPreview && vm is not null;
+        var preview = IsPreview && !IsCalibration && vm is not null;
 
         CounterSegments.IsVisible = vm?.NoisyDisplaySegments.Count > 0;
         var counterOn = Plugin.Settings is not ({ ShowNoisyCounter: false } or { RecordingEnabled: false });

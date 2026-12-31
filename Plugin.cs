@@ -60,6 +60,8 @@ public class Plugin : PluginBase
         if (File.Exists(settingsPath))
             ClockThemeApplier.MigrateLegacySettings(Settings);
 
+        ClockScenes.Upgrade(Settings);
+
         // 老配置已经是 V3 但没有开始时间：从现在起算 30 天，否则满意度永远不会出现
         if (Settings.NoiseAlgorithmVersion == 3 && string.IsNullOrEmpty(Settings.V3ChosenAtUtc))
         {
@@ -115,6 +117,7 @@ public class Plugin : PluginBase
         services.AddAction<Automation.MinimizeClockAction>();
         services.AddAction<Automation.OpenTimetableAction>();
         services.AddAction<Automation.CloseTimetableAction>();
+        services.AddAction<Automation.SwitchSceneAction, Automation.SwitchSceneEditor>();
         services.AddAction<Automation.NapSceneAction>();
         services.AddAction<Automation.StudySceneAction>();
         services.AddAction<Automation.RestoreSceneAction>();

@@ -1,22 +1,125 @@
+using EveningSelfStudyClock.Models;
+
 namespace EveningSelfStudyClock.NoiseDetection;
 
 internal sealed record RoomCalibration(double Quiet, double Good, double Normal, double Noisy)
 {
-    // 取安静时的偏高值和正常交流的中间值，减少偶发拍桌声的影响。
-    internal static RoomCalibration? Estimate(List<double> quiet, List<double> talking)
-    {
-        if (quiet.Count < 15 || talking.Count < 15) return null;
-        quiet.Sort();
-        talking.Sort();
-        var floor = quiet[quiet.Count * 9 / 10];
-        var speech = talking[talking.Count / 2];
-        if (!double.IsFinite(floor) || !double.IsFinite(speech) || floor <= 0 ||
-            speech < Math.Max(0.003, floor * 1.5) || speech >= 0.8) return null;
+    private const double Gap = .0001;
+    public static RoomCalibration Read(PluginSettings settings) => new(settings.DecibelQuietThreshold,
+        settings.DecibelGoodThreshold, settings.DecibelNormalThreshold, settings.DecibelNoisyThreshold);
 
-        var baseline = Math.Max(0.001, floor);
-        var span = speech - baseline;
-        var noisy = Math.Max(speech * 1.35, Math.Min(talking[talking.Count * 8 / 10] * 1.1, speech * 2));
-        return new(Math.Round(baseline, 4), Math.Round(baseline + span * .3, 4),
-            Math.Round(baseline + span * .8, 4), Math.Min(1, Math.Round(noisy, 4)));
+    // 按显示精度界定间隔。旧版允许四档重合，第一次实际编辑时再修复，打开页面不写配置。
+    public double[] Values => [Quiet, Good, Normal, Noisy];
+    public RoomCalibration Ordered()
+    {
+        var v = Values;
+        for (int i = 0; i < v.Length; i++)
+        {
+            var min = i == 0 ? .001 : v[i-1] + Gap;
+            v[i] = Math.Round(Math.Clamp(double.IsFinite(v[i]) ? v[i] : min, min, 1 - (3-i)*Gap), 4);
+        }
+        return new(v[0], v[1], v[2], v[3]);
+    }
+
+    public (double Min, double Max) Range(int index)
+    {
+        var v = Values;
+        return (index == 0 ? .001 : Math.Round(v[index-1] + Gap, 4),
+                index == 3 ? 1 : Math.Round(v[index+1] - Gap, 4));
+    }
+
+    public RoomCalibration Change(int index, double requested)
+    {
+        var (min, max) = Range(index);
+        var v = Values;
+        v[index] = Math.Round(Math.Clamp(requested, min, max), 4);
+        return new(v[0], v[1], v[2], v[3]);
+    }
+
+    // 从同一个基准计算整组倍率，不将拖动时四舍五入的误差累积到下一帧。
+    public (double Min, double Max) SensitivityBounds()
+    {
+        // 浮点舍入造成的最小间隔由 Ordered 补齐，不能因一对阈值挤在一起就锁死整组。
+        return (Math.Min(0, Math.Log2(Noisy)), Math.Max(0, Math.Log2(Quiet / .001)));
+    }
+
+    public RoomCalibration Scale(double stops)
+    {
+        var (min, max) = SensitivityBounds();
+        var ratio = Math.Pow(2, -Math.Clamp(stops, min, max));
+        return new RoomCalibration(Quiet*ratio, Good*ratio, Normal*ratio, Noisy*ratio).Ordered();
+    }
+
+    public void Apply(PluginSettings s)
+    {
+        // 先降低前档，再从后往前提高，避免中途读到逆序阈值。
+        if (Quiet < s.DecibelQuietThreshold) s.DecibelQuietThreshold = Quiet;
+        if (Good < s.DecibelGoodThreshold) s.DecibelGoodThreshold = Good;
+        if (Normal < s.DecibelNormalThreshold) s.DecibelNormalThreshold = Normal;
+        if (Noisy != s.DecibelNoisyThreshold) s.DecibelNoisyThreshold = Noisy;
+        if (Normal != s.DecibelNormalThreshold) s.DecibelNormalThreshold = Normal;
+        if (Good != s.DecibelGoodThreshold) s.DecibelGoodThreshold = Good;
+        if (Quiet != s.DecibelQuietThreshold) s.DecibelQuietThreshold = Quiet;
+    }
+
+    public static RoomCalibration? Estimate(IReadOnlyList<RoomSample> samples, out string reason)
+    {
+        var centers = new double[4];
+        for (int i = 0; i < centers.Length; i++)
+        {
+            var rows = samples.Where(x => x.Band == i && x.Valid).ToArray();
+            if (rows.Length == 0)
+            {
+                reason = $"还缺少「{NoiseLevelDisplay.SlotNames[i]}」样本。每档至少一次，建议三次。";
+                return null;
+            }
+            centers[i] = rows.Average(x => x.Mean);
+            if (i > 0 && centers[i] - centers[i-1] < Math.Max(.0004, centers[i-1]*.05))
+            {
+                reason = $"「{NoiseLevelDisplay.SlotNames[i-1]}」和「{NoiseLevelDisplay.SlotNames[i]}」音量过近或顺序相反，请重新标记或补采。";
+                return null;
+            }
+        }
+        if (centers[0] < .001 || centers[3] >= .999)
+        {
+            reason = "输入过低或已饱和，请检查麦克风增益并重新采集。";
+            return null;
+        }
+        reason = "";
+        return new RoomCalibration(centers[0], (centers[0]+centers[1])/2,
+            (centers[1]+centers[2])/2, (centers[2]+centers[3])/2).Ordered();
+    }
+}
+
+internal sealed record RoomSample(int Band, double Seconds, double Mean)
+{
+    internal bool Valid => Band is >= 0 and <= 3 && Seconds is >= 1.999999 and <= 30.001 && Mean is >= 0 and <= 1;
+}
+
+internal sealed class SampleWindow
+{
+    private readonly List<(double Rms, double Time)> _blocks = [];
+    internal double Seconds { get; private set; }
+    internal bool Complete => Seconds >= 30 - 1e-6;
+    internal void Add(double rms, double seconds)
+    {
+        if (Complete || rms is not (>= 0 and <= 1) || !double.IsFinite(seconds) || seconds <= 0) return;
+        var dt = Math.Min(30 - Seconds, seconds);
+        _blocks.Add((rms, dt));
+        Seconds += dt;
+    }
+
+    internal RoomSample? Finish()
+    {
+        if (Seconds < 2 - 1e-6) return null;
+        // 仅削弱孤立的异常峰值，保留持续的说话声。采样块按实际时长加权，每轮之间则等权。
+        var sorted = _blocks.Select(x => x.Rms).Order().ToArray();
+        double cap = 1;
+        if (sorted.Length >= 5)
+        {
+            var q3 = sorted[sorted.Length * 3 / 4];
+            cap = Math.Max(q3 * 2, q3 + 3 * (q3 - sorted[sorted.Length / 4]));
+        }
+        return new(-1, Seconds, _blocks.Sum(x => Math.Min(x.Rms, cap) * x.Time) / Seconds);
     }
 }

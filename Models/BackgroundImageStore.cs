@@ -10,13 +10,13 @@ namespace EveningSelfStudyClock.Models;
 /// </summary>
 public static class BackgroundImageStore
 {
-    /// <summary>副本的文件名前缀。后面接一串时间戳，配置目录里同一时间只留最新那张。</summary>
+    /// <summary>副本的文件名前缀。后面接一个唯一标识，各场景和草稿可共享同一份图片。</summary>
     private const string BaseName = "background";
 
     /// <summary>设置里记的文件名 → 完整路径；没设或文件已经不在了都返回 null。</summary>
     public static string? ResolvePath(string? fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName)) return null;
+        if (string.IsNullOrWhiteSpace(fileName) || Path.GetFileName(fileName) != fileName) return null;
 
         var folder = Plugin.ConfigFolder;
         if (string.IsNullOrWhiteSpace(folder)) return null;
@@ -29,7 +29,7 @@ public static class BackgroundImageStore
     /// 把 <paramref name="sourcePath"/> 复制进配置目录并写进设置。会顺手删掉上一张
     /// （不然换几次图，配置目录里就攒一堆几 MB 的图）。
     ///
-    /// 文件名带时间戳，每次选图都必然是一串新名字 —— 固定名字的话，
+    /// 文件名带唯一标识，每次选图都必然是一串新名字 —— 固定名字的话，
     /// 连着换两张同格式的图（jpg 换 jpg），设置里那个字符串没变，
     /// PropertyChanged 就不会发，大屏和预览都还以为没换过。
     /// </summary>
@@ -40,7 +40,7 @@ public static class BackgroundImageStore
 
         Directory.CreateDirectory(folder);
 
-        var name = BaseName + "-" + DateTime.Now.ToString("yyyyMMddHHmmssfff")
+        var name = BaseName + "-" + Guid.NewGuid().ToString("N")
                    + Path.GetExtension(sourcePath).ToLowerInvariant();
         var target = Path.Combine(folder, name);
         var temp = target + ".tmp";
@@ -51,7 +51,6 @@ public static class BackgroundImageStore
         try
         {
             File.Copy(sourcePath, temp, overwrite: true);
-            if (File.Exists(target)) File.Delete(target);
             File.Move(temp, target);   // 同一目录内的改名，原子
         }
         catch
@@ -63,14 +62,14 @@ public static class BackgroundImageStore
         settings.BackgroundImageFile = name;
 
         // 新图已经落位、设置也指过去了，才收拾上一张
-        RemoveExisting(exceptName: name);
+        RemoveExisting(settings);
     }
 
     /// <summary>清掉副本并清空设置（回到纯色底）。</summary>
     public static void Clear(PluginSettings settings)
     {
-        RemoveExisting();
         settings.BackgroundImageFile = "";
+        RemoveExisting(settings);
     }
 
     // ===== 整体明暗（「自动」主题档用）=====
@@ -150,19 +149,23 @@ public static class BackgroundImageStore
         return pixels;
     }
 
-    /// <param name="exceptName">这张别删（刚放进去的那张）。</param>
-    private static void RemoveExisting(string? exceptName = null)
+    internal static void RemoveExisting(PluginSettings settings)
     {
         var folder = Plugin.ConfigFolder;
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return;
 
-        foreach (var file in Directory.GetFiles(folder, BaseName + "*"))
+        var inUse = settings.Scenes.AllProfiles().Select(x => x.Options?.WallpaperFile)
+            .Append(settings.BackgroundImageFile).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string[] files;
+        try { files = Directory.GetFiles(folder, BaseName + "*"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; }
+        foreach (var file in files)
         {
             // 只删我们自己放的副本，别误伤配置目录里同前缀的其它文件
             var name = Path.GetFileName(file);
             if (!name.StartsWith(BaseName + ".", StringComparison.OrdinalIgnoreCase) &&
                 !name.StartsWith(BaseName + "-", StringComparison.OrdinalIgnoreCase)) continue;
-            if (exceptName is not null && string.Equals(name, exceptName, StringComparison.OrdinalIgnoreCase))
+            if (inUse.Contains(name))
                 continue;
 
             try { File.Delete(file); }
