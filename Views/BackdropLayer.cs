@@ -19,6 +19,7 @@ public sealed class GlassTarget
 {
     /// <summary>玻璃垫在这个控件的实测矩形上（控件本身不进布局，玻璃是从底下一层画的）。</summary>
     public required Visual Visual { get; init; }
+    internal ScrollViewer? Viewport { get; init; }
 
     /// <summary>左右各外放多少。相邻两块玻璃的间距 = 它们之间原本的间距 − 2×这个值。</summary>
     public double InsetX { get; init; } = 12;
@@ -878,6 +879,14 @@ public sealed partial class BackdropLayer : Control
                                 b.Width + t.InsetX * 2, b.Height + t.InsetY * 2);
 
             // 贴边的块别把玻璃画到层外去（投影本来就允许溢出，这里只管主体）
+            // 提醒区滚动时，玻璃也要跟随视口裁切，不能盖住日期或时钟。
+            if (t.Viewport is { } viewport && viewport.Extent.Height > viewport.Viewport.Height &&
+                viewport.TranslatePoint(default, this) is { } start)
+            {
+                var visible = new Rect(start, viewport.Bounds.Size);
+                if (!visible.Intersects(new Rect(origin, b.Size))) continue;
+                rect = rect.Intersect(visible.Inflate(new Thickness(t.InsetX, t.InsetY)));
+            }
             rect = rect.Intersect(new Rect(layerSize));
             if (rect.Width <= 1 || rect.Height <= 1) continue;
 

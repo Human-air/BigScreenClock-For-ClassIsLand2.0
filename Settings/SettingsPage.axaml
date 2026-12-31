@@ -59,6 +59,18 @@
     </UserControl.Styles>
 
     <UserControl.Resources>
+        <DataTemplate x:Key="FeishuHeading">
+            <WrapPanel ItemSpacing="6">
+                <TextBlock Text="飞书推送" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                <TextBlock Text="PR#4" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
+                           TextDecorations="Underline"
+                           Tag="https://github.com/Human-air/BigScreenClock-For-ClassIsLand2.0/pull/4"
+                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
+                           PointerPressed="PrBadge_PointerPressed"/>
+                <TextBlock Text="· by Qute15" FontSize="12" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
+            </WrapPanel>
+        </DataTemplate>
         <DataTemplate x:Key="DiagnosticRow">
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,4">
                 <TextBlock Text="{Binding Label}" MinWidth="90" FontSize="13" Opacity="0.75"/>
@@ -1409,13 +1421,6 @@
                                 <TextBlock Text="飞书推送" FontSize="17" FontWeight="Bold"
                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                            VerticalAlignment="Center"/>
-                                <TextBlock Text="PR#4" FontSize="12" VerticalAlignment="Center" Cursor="Hand"
-                                           TextDecorations="Underline"
-                                           Tag="https://github.com/Human-air/BigScreenClock-For-ClassIsLand2.0/pull/4"
-                                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                           PointerPressed="PrBadge_PointerPressed"/>
-                                <TextBlock Text="· by Qute15" FontSize="12" VerticalAlignment="Center"
-                                           Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
                             </StackPanel>
                         </Grid>
 

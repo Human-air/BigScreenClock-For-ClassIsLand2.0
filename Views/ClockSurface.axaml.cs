@@ -89,6 +89,7 @@ public partial class ClockSurface : UserControl
         EarthquakeAlertLayer.PropertyChanged += OnEarthquakeAlertPropertyChanged;
 
         BodyArea.SizeChanged += (_, _) => ApplyBodyPositions();
+        ReminderFlow.SizeChanged += (_, _) => LimitReminderHeight(ClockBox.Margin.Top);
 
         // 顶栏 / 按钮行的高度一变（半屏紧凑排版、字号、按钮增减），快速设置面板的上下边界跟着重算
         HeaderGrid.SizeChanged += (_, _) => UpdateQuickSettingsBounds();
@@ -407,6 +408,7 @@ public partial class ClockSurface : UserControl
             _hookedVm = vm;
             if (!IsPreview) vm.Calibration.Changed += RefreshMarkButton;
             RefreshMarkButton();
+            SyncAlertCards(vm);
         }
     }
 
@@ -523,40 +525,82 @@ public partial class ClockSurface : UserControl
             // 底部全宽进度带不垫（语义色带，垫了反而糊）。
             EqFrost.Layer = Backdrop;
             QuakeSheet.Layer = Backdrop;   // 整屏那层磨砂，同一张模糊图
-            Backdrop.GlassTargets = new GlassTarget[]
+            var targets = new List<GlassTarget>
             {
                 new() { Visual = WeatherBlock },
                 new() { Visual = RainBlock },
                 new() { Visual = CountdownBlock },
                 new() { Visual = ReminderTextBlock },
-                _alertGlass = new() { Visual = AlertDetailScroll },
+                (_alertGlass = new() { Visual = AlertDetailScroll }),
                 new() { Visual = DateBlock },
                 new() { Visual = ClockBox, InsetX = 16, InsetY = 8, Radius = 16 },
                 new() { Visual = VolumePanel, InsetX = 16, InsetY = 8, Radius = 16 },
                 new() { Visual = CounterStrip, InsetX = 10, InsetY = 5, CastShadow = false },
                 new() { Visual = CourseInfoBox },
                 new() { Visual = ButtonBar },
-                new() { Visual = ReminderPanel },
             };
+            foreach (var card in ReminderFlow.Children)
+                targets.Add(new GlassTarget { Visual = card, Viewport = ReminderScroll });
+            Backdrop.GlassTargets = targets;
 
             // 布局结束时统一比较位置、尺寸和显隐。透明度跨过零时单独刷新。
             foreach (var target in Backdrop.GlassTargets)
-            {
-                var component = (Control)target.Visual;
-                component.PropertyChanged += OnGlassTargetPropertyChanged;
-                component.SizeChanged += (_, e) => AnimateComponent(target, component, e);
-            }
+                WatchGlassTarget(target);
 
             // 设置页里改背景/玻璃相关项 → 立刻生效，不用重开窗口。
             // 挂线统一走 HookSignals（进视觉树时挂、离开时摘），在那儿挂的是一根
             // OnPluginSettingsChanged，位置/音量条与背景/玻璃两类通知都从它转发过来。
             HookSignals();
+            SyncAlertCards(vm);
 
             Loaded += (_, _) => Backdrop.InvalidateGlass();
         }
 
         ApplyButtonHalo();
         ApplyBackdrop();
+    }
+
+    private void WatchGlassTarget(GlassTarget target)
+    {
+        var component = (Control)target.Visual;
+        component.PropertyChanged += OnGlassTargetPropertyChanged;
+        component.SizeChanged += (_, e) => AnimateComponent(target, component, e);
+    }
+
+    private readonly List<Control> _alertCards = [];
+
+    // 预警集合清空后再逐项填充。在 VM 通知整批完成后才同步，避免重建弹幕和玻璃。
+    private void SyncAlertCards(FullScreenClockViewModel vm)
+    {
+        if (!_backdropBound) return;
+        var count = vm.ShowAlertsRow ? vm.AlertItems.Count : 0;
+        if (_alertCards.Count != count)
+        {
+            var targets = Backdrop.GlassTargets.ToList();
+            while (_alertCards.Count > count)
+            {
+                var card = _alertCards[^1];
+                targets.RemoveAll(t => t.Visual == card);
+                ReminderFlow.Children.Remove(card);
+                _alertCards.RemoveAt(_alertCards.Count - 1);
+            }
+            var template = (Avalonia.Controls.Templates.IDataTemplate)ReminderFlow.Resources["AlertCard"]!;
+            while (_alertCards.Count < count)
+            {
+                var item = vm.AlertItems[_alertCards.Count];
+                var card = template.Build(item)!;
+                card.DataContext = item;
+                _alertCards.Add(card);
+                ReminderFlow.Children.Add(card);
+                var target = new GlassTarget { Visual = card, Viewport = ReminderScroll };
+                WatchGlassTarget(target);
+                targets.Add(target);
+            }
+            Backdrop.GlassTargets = targets;
+        }
+        for (int i = 0; i < count; i++)
+            if (!ReferenceEquals(_alertCards[i].DataContext, vm.AlertItems[i]))
+                _alertCards[i].DataContext = vm.AlertItems[i];
     }
 
     private void OnGlassTargetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
@@ -572,6 +616,9 @@ public partial class ClockSurface : UserControl
 
     private void OnClockViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(FullScreenClockViewModel.ShowAlertsRow) && sender is FullScreenClockViewModel vm)
+            SyncAlertCards(vm);
+
         // 换主题 / 自动配色下换背景色 → 玻璃的底色、描边、留白色整批跟着变
         if (e.PropertyName is nameof(FullScreenClockViewModel.Chrome)
             or nameof(FullScreenClockViewModel.BackgroundColor))
@@ -904,6 +951,7 @@ public partial class ClockSurface : UserControl
 
         HeaderLeft.HorizontalAlignment = side;
         ReminderPanel.HorizontalAlignment = side;
+        ReminderFlow.ItemsAlignment = right ? WrapPanelItemsAlignment.End : WrapPanelItemsAlignment.Start;
 
         if (_compactApplied != true) return;   // 宽屏那套日期本来就在右侧，不用动
 
@@ -998,7 +1046,8 @@ public partial class ClockSurface : UserControl
 
         // 半屏时这些宽度按「看得见的那一条」算，不是整窗
         var width = _visibleWidth > 0 ? _visibleWidth : Bounds.Width;
-        vm.ReminderPanelMaxWidth = width * 2.0 / 3.0;
+        // 两端各留出 12 的玻璃外扩，整行连同玻璃不超过可见宽度的 2/3。
+        vm.ReminderPanelMaxWidth = Math.Max(1, width * 2.0 / 3.0 - 24);
         vm.MergeThreshold = width / 3.0;
         vm.CourseInfoMaxWidth = Math.Max(160, (width - 80) /
             (Plugin.Settings?.CourseInfoBetweenClockAndMeter == true ? 1.0 : 2.0));
@@ -1115,6 +1164,7 @@ public partial class ClockSurface : UserControl
 
             if (volumeVisible) SetTop(VolumePanel, volumeTop);
             SetTop(ClockBox, clockTop);
+            LimitReminderHeight(clockTop);
             if (courseVisible)
                 SetTop(CourseInfoBox, CourseInfoPlacement.BetweenTop(clockTop + clockHeight, lowerBoundary,
                     courseHeight, gap, settings.CourseInfoPositionPercent));
@@ -1168,6 +1218,20 @@ public partial class ClockSurface : UserControl
     {
         if (Math.Abs(block.Margin.Top - top) > 0.5)
             block.Margin = new Thickness(0, top, 0, 0);
+    }
+
+    // 提醒过多时在时钟上方滚动，优先留出完整的行。
+    private void LimitReminderHeight(double clockTop)
+    {
+        var available = Math.Clamp(clockTop - ReminderPanel.Margin.Top - 18, 20, 400);
+        double bottom = 0;
+        if (ReminderFlow.Bounds.Height > available)
+        {
+            foreach (var card in ReminderFlow.Children)
+                if (card.IsVisible && card.Bounds.Bottom <= available)
+                    bottom = Math.Max(bottom, card.Bounds.Bottom);
+        }
+        ReminderPanel.MaxHeight = bottom > 0 ? bottom : available;
     }
 
     private readonly VisualTween _alertReveal = new();

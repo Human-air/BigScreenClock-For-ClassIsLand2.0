@@ -43,7 +43,10 @@ public partial class SettingsPage
         _groups.Add(name, sections);
         var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         var text = new StackPanel { Spacing = 3 };
-        text.Children.Add(new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, FontSize = 15 });
+        var heading = sections.Contains(SectionFeishu)
+            ? ((Avalonia.Controls.Templates.IDataTemplate)Resources["FeishuHeading"]!).Build(null)
+            : null;
+        text.Children.Add(heading ?? new TextBlock { Text = name, FontWeight = FontWeight.SemiBold, FontSize = 15 });
         text.Children.Add(new TextBlock { Text = note, FontSize = 12, Opacity = .7, TextWrapping = TextWrapping.Wrap });
         row.Children.Add(text);
         var arrow = new TextBlock { Text = "›", VerticalAlignment = VerticalAlignment.Center, FontSize = 20, Opacity = .65 };

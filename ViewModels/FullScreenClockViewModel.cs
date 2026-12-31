@@ -1388,7 +1388,7 @@ public partial class FullScreenClockViewModel : INotifyPropertyChanged
     // - 天气固定第一行，与弹幕同行；
     // - 与天气合并的优先级：降雨提醒 > 倒计时 > 文本，能放进屏幕 1/3 宽才合并，放不下该项留在提醒面板；
     // - 无天气时，第一行主位由倒计时顶替，再无就文本框；
-    // - 天气预警始终单开一行/多行（面板）；
+    // - 天气预警放在下方可换行的提醒区；
     // - 颜文字（副标题）显示在主提醒的正下方。
 
     private bool _showWeatherInFirstRow;
